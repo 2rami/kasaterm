@@ -167,6 +167,8 @@ pub(crate) struct Evidence {
     pub official: Option<Official>,
     /// PTY 가 최근에 바이트를 내고 있나(스피너 재그리기 포함) — 살아 있나만 말한다.
     pub heartbeat: bool,
+    /// 이 앱이 이 에이전트를 본 지. 막 켜진 앱은 스피너도 박동도 아직 못 봐서, 조용하다고 턴이 닫혔다고 말하지 못한다.
+    pub watched: Option<Duration>,
     /// 사람이 Enter 를 친 지.
     pub last_submit_age: Option<Duration>,
     /// 화면이 지금 보여 주는 것 — 훅·기록을 **대조**하는 둘째 눈(2026-09-18 「둘 다 확인해서
@@ -298,6 +300,9 @@ const COMPACT_MAX: Duration = Duration::from_secs(600);
 /// 닫는 줄을 못 남긴 턴(API 오류·빈 답)을 `TURN_STALE`(90초)보다 훨씬 일찍 접는다. 승인 위젯이
 /// 떠 있으면 스피너가 없는 게 정상이라 이 시계를 안 돌린다.
 const QUIET_CLOSE: Duration = Duration::from_secs(6);
+/// 앱이 다시 켜진 뒤 도는 칸이 제 상태를 다시 알려 오기까지 넉넉한 시간. 그 전에 조용함으로 닫으면 일하던 칸이 처음부터 쉬는
+/// 칸으로 보여, 정작 끝났을 때 알림이 없다(2026-12-30).
+const FIRST_LOOK: Duration = Duration::from_secs(20);
 /// agy 는 턴 경계를 안 남긴다 — 기록이 이만큼 안에 자랐으면 도는 중.
 const AGY_ACTIVE: Duration = Duration::from_secs(15);
 
@@ -377,9 +382,10 @@ fn turn_open(e: &Evidence) -> Option<&'static str> {
                 .into_iter()
                 .flatten()
                 .min();
-            let stale = freshest.is_none_or(|age| age >= TURN_STALE) && !e.heartbeat;
+            let settled = e.watched.is_none_or(|age| age >= FIRST_LOOK);
+            let stale = settled && freshest.is_none_or(|age| age >= TURN_STALE) && !e.heartbeat;
             // 화면 대조: 스피너도 박동도 승인 위젯도 없이 몇 초 조용하면 90초를 안 기다린다.
-            let quiet = e.screen.as_ref().is_some_and(|s| !s.spinner && s.approval.is_none())
+            let quiet = settled && e.screen.as_ref().is_some_and(|s| !s.spinner && s.approval.is_none())
                 && !e.heartbeat
                 && freshest.is_some_and(|age| age >= QUIET_CLOSE);
             if stale {
@@ -632,7 +638,7 @@ pub(crate) struct StateHub {
     /// pane 의 화면 표식 — GUI 스캔(`refresh_pane_activity`)이 틱마다 채운다.
     pub screen: Mutex<HashMap<String, ScreenSigns>>,
     /// 지난 판정 때 칸에서 돌던 에이전트 프로세스. 바뀌거나 사라지면 그 프로그램의 진행 중 보고를 버린다.
-    agent_pids: Mutex<HashMap<String, u32>>,
+    agent_pids: Mutex<HashMap<String, (u32, Instant)>>,
     transcript: Mutex<HashMap<String, TurnObservation>>,
     resolved: Mutex<(Option<Instant>, HashMap<String, Resolved>)>,
     notifications: Mutex<crate::agent_transitions::Observer>,
@@ -831,12 +837,15 @@ impl StateHub {
                 // 셸 통합이 없어 프롬프트 표식(OSC 133 A)이 안 오는 칸도 프로세스 종료 규칙을 지킨다.
                 let mut pids = self.agent_pids.lock().unwrap();
                 let pid = agent.map(|(_, pid)| pid);
-                if pids.get(id).is_some_and(|was| Some(*was) != pid) {
+                if pids.get(id).is_some_and(|was| Some(was.0) != pid) {
                     if let Some(p) = session.as_ref() { p.program_ended(); }
                 }
-                match pid {
-                    Some(pid) => pids.insert(id.clone(), pid),
-                    None => pids.remove(id),
+                evidence.watched = match pid {
+                    Some(pid) => {
+                        let (_, since) = pids.entry(id.clone()).and_modify(|was| if was.0 != pid { *was = (pid, now) }).or_insert((pid, now));
+                        Some(now.duration_since(*since))
+                    }
+                    None => { pids.remove(id); None }
                 };
             }
             if !mirrored && harness.is_some() {
@@ -1372,6 +1381,21 @@ mod tests {
         assert_eq!(resolve(&e).1, IDLE_PROMPT);
         e.module = Some(ModuleSigns { turn_open: true, ..Default::default() });
         assert_eq!(resolve(&e).0, AgentState::Working);
+    }
+
+    /// 다시 켜진 앱은 도는 칸을 아직 못 봤다 — 오래 조용한 도구 하나를 끝난 턴으로 읽지 않는다.
+    #[test]
+    fn a_freshly_started_app_does_not_call_a_quiet_turn_closed() {
+        let mut e = claude();
+        e.transcript_turn = Some(TurnState::Working);
+        e.screen = Some(ScreenSigns::default());
+        for age in [QUIET_CLOSE, TURN_STALE + secs(1)] {
+            e.transcript_age = Some(age);
+            e.watched = Some(secs(2));
+            assert_eq!(resolve(&e).0, AgentState::Working, "{age:?}");
+            e.watched = Some(FIRST_LOOK);
+            assert_eq!(resolve(&e).0, AgentState::Idle, "{age:?}");
+        }
     }
 
     /// 훅이 연 턴은 도는 중이다 — 낡았어도 박동이 있으면(긴 빌드) 계속.

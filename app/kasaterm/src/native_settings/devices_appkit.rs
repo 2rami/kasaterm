@@ -100,6 +100,7 @@ fn detail(group: &mut Group, s: &Snapshot, device: &Device, several: bool) {
         let choices = super::device_weathers(s, device).into_iter().map(|(label, on, action)| Choice::new(label, on, action)).collect();
         group.push(Row::new("일할 때 날씨", "", Some(Control::Popup(choices))).inset());
     }
+    runs(group, s, device);
     let Some((index, machine)) = device.machine.filter(|(_, row)| !row.guest) else { return };
     match s.machine_edit.as_ref().filter(|editor| !editor.deleting && editor.original.as_ref().is_some_and(|(at, _)| *at == index)) {
         Some(editor) => {
@@ -117,6 +118,17 @@ fn detail(group: &mut Group, s: &Snapshot, device: &Device, several: bool) {
             buttons.push(Button::new("기기 연결 제거", SettingsAction::RemoveMachine(index)).symbol("trash").destructive());
             group.push(Row::new("주소", device.address(), Some(Control::Buttons(buttons))).inset());
         }
+    }
+}
+
+/// 이 기기에 다른 기기가 돌린 명령 — 칸 없이 도는 일이라 여기가 사람이 보는 유일한 자리다.
+fn runs(group: &mut Group, s: &Snapshot, device: &Device) {
+    let Some(runs) = shell_runs::of(device.label) else { return };
+    let more = (runs.len() > 1).then(|| Control::Buttons(vec![Button::new(shell_runs::button(s.shell_runs_open), SettingsAction::ShowShellRuns)]));
+    group.push(Row::new(shell_runs::TITLE, if s.shell_runs_open { String::new() } else { shell_runs::latest(&runs) }, more).inset());
+    for run in runs.iter().filter(|_| s.shell_runs_open) {
+        let row = Row::new(run.line.as_str(), run.about.as_str(), None).inset();
+        group.push(if run.failed { row.warn() } else { row });
     }
 }
 

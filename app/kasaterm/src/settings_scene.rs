@@ -43,6 +43,8 @@ pub(crate) struct SettingsScene {
     disclosures: std::collections::HashSet<&'static str>,
     /// 「연결 기기」에서 편집을 펼친 기기.
     pub(crate) device_open: Option<String>,
+    /// 펼친 기기의 「다른 기기가 돌린 명령」을 다 편다.
+    pub(crate) shell_runs_open: bool,
 }
 
 impl Default for SettingsScene {
@@ -84,6 +86,7 @@ impl Default for SettingsScene {
             dropdown_scroll_max: 0.0,
             disclosures: std::collections::HashSet::new(),
             device_open: None,
+            shell_runs_open: false,
         }
     }
 }

@@ -39,6 +39,7 @@ mod memo;
 mod cp;
 mod lua;
 mod pane_wait;
+mod shell;
 mod ssh_connect;
 use summon_place::SummonSpot;
 
@@ -427,6 +428,12 @@ fn run() -> Result<Option<Response>> {
         std::process::exit(run_wait(&socket_path, &args)?);
     }
     // 칸 이벤트 — 명령 끝·셸 끝·폴더·알림을 번호 붙여 받는다. `peek` 를 되풀이해 화면을 긁던 기다림을 대신한다.
+    if cmd == "sh" {
+        std::process::exit(shell::run(&args)?);
+    }
+    if cmd == "cp" {
+        if let Some(code) = shell::copy(&args)? { std::process::exit(code); }
+    }
     if cmd == "events" {
         std::process::exit(pane_wait::events(&args)?);
     }
@@ -2161,7 +2168,11 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "machines move [%N] <기기|local>            claude·codex 세션을 다른 기기로 옮기기. 생략하면 내 칸, local 은 이쪽 거울을 데려오기",
         "  예: machines move %3 맥미니 · machines move %3 local --cwd /레포 · 상세: machines move --help",
         "net forward <기기> <port> [--local L] · net list · net stop <L>   다른 기기 포트 끌어오기",
-        "cp <파일>… <기기>:[경로]                  다른 기기로 파일 보내기 — 경로가 없으면 그 기기 앱 폴더, ~/·상대 경로는 그 기기 홈 기준",
+        "sh <기기> [--cwd 폴더] -- <명령>          다른 기기에서 명령 하나 돌리기(ssh 처럼). 칸을 안 만들고 입력·출력·종료 코드가 그대로 온다",
+        "  예: sh 맥미니 -- git status --short · sh 맥미니 'cd ~/레포 && make | tail' · cat a | sh 맥미니 -- wc -l",
+        "sh --log [기기] [N]                       다른 기기가 돌린 기록 — 기기를 안 주면 이 기기에 남은 것",
+        "cp <파일·폴더>… <기기>:[경로]             다른 기기로 보내기 — ~/·상대 경로는 그 기기 홈 기준. 있는 폴더는 --merge 를 줘야 합친다",
+        "cp <기기>:<경로>… <받을 자리>             다른 기기에서 가져오기(파일·폴더)",
     ]),
     ("계정 일 권한 (폰 설정 → 계정 → 일 권한에서 연결한 GitHub)", &[
         "pr create --repo 주인/레포 --head 브랜치 [--base main] --title 제목 [--body 본문|-] [--draft]   PR 요청(사람이 폰 앱에서 승인)",
@@ -2216,7 +2227,7 @@ fn print_help() {
 /// 글을 받는 명령은 `--help` 가 맨 앞일 때만 본다 — `tell --raw %5 git --help` 의 `--help` 는 넣을 글이다.
 fn command_help(cmd: &str, args: &[String]) -> Option<String> {
     let is_help = |a: &String| matches!(a.as_str(), "-h" | "--help");
-    let takes_text = matches!(cmd, "tell" | "tell:raw" | "tell:key" | "launch" | "copy" | "summon" | "rename-window" | "tab:server" | "do");
+    let takes_text = matches!(cmd, "tell" | "tell:raw" | "tell:key" | "launch" | "copy" | "summon" | "rename-window" | "tab:server" | "do" | "sh");
     let asked = if takes_text {
         args.first().is_some_and(is_help)
     } else {

@@ -302,6 +302,16 @@ fn secret_like(text: &str) -> Option<&'static str> {
     None
 }
 
+/// 비밀처럼 보이는 낱말만 가린다. 여러 낱말에 걸친 것(열쇠 덩이·`Bearer …`)이 남으면 통째로 가린다.
+pub fn mask_secrets(text: &str) -> String {
+    if secret_like(text).is_none() { return text.to_owned(); }
+    let masked = text.split_inclusive(char::is_whitespace).map(|piece| {
+        let word = piece.trim_end();
+        if secret_like(word).is_some() { format!("•••{}", &piece[word.len()..]) } else { piece.to_owned() }
+    }).collect::<String>();
+    if secret_like(&masked).is_some() { "•••".into() } else { masked }
+}
+
 pub fn detail_text(text: &str, max: usize) -> String {
     let mut end = text.len().min(max);
     while !text.is_char_boundary(end) {

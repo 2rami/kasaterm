@@ -4630,8 +4630,9 @@ impl App {
                 self.settings_apply(SettingsAction::AddMachine);
             }
             // `KASATERM_TEST_SETTINGS_DEVICES=1` 의 둘째 기기를 편집으로 펼친다 — wgpu 쪽은 걸음으로 누를 부품이 없다.
-            "device-edit" if crate::verification_run() => {
+            edit @ ("device-edit" | "device-edit-runs") if crate::verification_run() => {
                 self.settings_apply(SettingsAction::OpenDevice("fixture-mini".into()));
+                if edit.ends_with("runs") { self.settings_apply(SettingsAction::ShowShellRuns); }
             }
             // 문을 실제로 열지 않고 켜진 화면만 세운다. 확인 시각을 한 시간 뒤로 둬 5초 터널 폴이 진짜 상태로 덮지 않게 한다.
             "phone-install" => {

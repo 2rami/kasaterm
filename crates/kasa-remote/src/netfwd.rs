@@ -288,7 +288,7 @@ fn same_base(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
 }
 
-fn ws_base(base: &str) -> String {
+pub(crate) fn ws_base(base: &str) -> String {
     let base = base.trim().trim_end_matches('/');
     if let Some(rest) = base.strip_prefix("https://") {
         format!("wss://{rest}")

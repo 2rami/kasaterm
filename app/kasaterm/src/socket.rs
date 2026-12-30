@@ -3433,6 +3433,23 @@ impl Backend for PtyBackend {
         kasa_remote::netfwd::handle(params)
     }
 
+    fn shell_open(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
+        let mut start: kasa_socket::shell_wire::Start = serde_json::from_value(params["start"].clone()).map_err(|e| anyhow::anyhow!("시작 말을 못 읽었어요: {e}"))?;
+        start.from = kasa_socket::shell_wire::From {
+            machine: crate::info::local_machine_name().to_owned(),
+            who: params["pane"].as_str().and_then(|pane| self.ws.lock().unwrap().pane_character.get(pane).cloned()).unwrap_or_default(),
+        };
+        kasa_remote::shell::open(&machine_label(params), start)
+    }
+
+    fn shell_log(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
+        let limit = params["limit"].as_u64().unwrap_or(20).min(500) as usize;
+        if params["machine"].as_str().is_none() {
+            return Ok(serde_json::json!({ "runs": kasa_remote::shell::log::recent(limit) }));
+        }
+        kasa_remote::shell::log_of(&machine_label(params), limit)
+    }
+
     fn file_copy(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
         kasa_remote::upload::copy_to_machine(params)
     }
@@ -4364,6 +4381,15 @@ struct StatuslineReport {
     view_cwd: Option<String>,
     model_label: Option<String>,
     ctx: Option<(u64, u64)>,
+}
+
+/// 사람이 친 기기 이름을 명부 이름으로 — 명부 이름 그대로, 아니면 보드가 찾아 준 안정 id 로. 못 찾으면 친 그대로 둬 부르는 쪽이
+/// 그 이름으로 까닭을 말한다.
+fn machine_label(params: &serde_json::Value) -> String {
+    let typed = params["machine"].as_str().unwrap_or_default();
+    let known = |label: &str| kasa_device::machines::find_route(label).map(|m| m.label);
+    let by_id = || params["machine_id"].as_str().and_then(|id| known(&format!("~{id}")).or_else(|| kasa_collab::board_service::roster_label(id)));
+    known(typed).or_else(by_id).unwrap_or_else(|| typed.to_owned())
 }
 
 fn apply_statusline_report(row: &mut PaneActivity, report: StatuslineReport) {

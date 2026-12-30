@@ -400,6 +400,16 @@ impl App {
         Some((label, look))
     }
 
+    /// 펼친 기기에 다른 기기가 돌린 명령을 뒤에서 읽어 온다.
+    fn load_shell_runs(&self) {
+        let Some((label, _)) = self.open_device() else { return };
+        let local = crate::info::local_machine_name() == label;
+        let machine = kasa_device::machines::find_route(&label).map(|m| m.label);
+        if !local && machine.is_none() { return; }
+        let proxy = self.proxy.clone();
+        native_settings::shell_runs::load(label, machine.filter(|_| !local), move || { let _ = proxy.send_event(UserEvent::Redraw); });
+    }
+
     /// 펼친 기기의 이름 칸을 고치기 시작한다.
     pub(crate) fn edit_open_device_name(&mut self) {
         if self.device_name_edit.is_some() { return; }
@@ -1769,6 +1779,12 @@ impl App {
                 }
                 let open = &mut self.settings_scene.device_open;
                 *open = (open.as_ref() != Some(&key)).then_some(key);
+                self.settings_scene.shell_runs_open = false;
+                self.chrome_dirty = true;
+                self.load_shell_runs();
+            }
+            SettingsAction::ShowShellRuns => {
+                self.settings_scene.shell_runs_open = !self.settings_scene.shell_runs_open;
                 self.chrome_dirty = true;
             }
             SettingsAction::SyncMachine(label, expected_target) => {

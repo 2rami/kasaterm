@@ -17,9 +17,7 @@ pub(super) fn params(args: &[String]) -> Result<(&'static str, Value)> {
     for source in sources {
         let path = here.join(source);
         let meta = std::fs::metadata(&path).map_err(|e| anyhow!("{source}: {e}"))?;
-        if meta.is_dir() {
-            return Err(anyhow!("{source}: 폴더는 아직 못 옮겨요"));
-        }
+        anyhow::ensure!(!meta.is_dir(), "{source}: 폴더예요");
         files.push(path.to_string_lossy().into_owned());
     }
     // 여럿을 한 이름으로 받으면 서로 덮는다 — 폴더로 본다(scp 와 같다).

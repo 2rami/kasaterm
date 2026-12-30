@@ -26,13 +26,15 @@ For options to create, name, arrange or close, read only that command's `kasater
 
 ## Running commands on another machine
 
-Even without ssh, you can use that machine's shell over KasaNet. It does not change what the person sees.
+Use KasaShell instead of ssh for work on another machine. It takes one line, opens no pane, goes over the direct route, and leaves a record on that machine of who ran what.
 
-- `window-new --on machine --cwd /tmp` makes a room that belongs to that machine; use the returned address. `window-new` without `--on` opens a mirror room here and switches the person's view to it.
-- `launch --address '<address>' --wait --json -- '<command>'` types in that machine's shell syntax, waits until it ends and returns the exit code. Read the output with `peek --address '<address>' N`. Save long output to a file on that machine and read it from there.
-- For a machine without KasaTerm, `kasaterm-cli machines connect ssh://user@host[:port] --name name` puts a server on it and adds it to the list. First tell the person what gets installed (one server in `~/.local/bin` and a user process) and get permission. Do not install it on company servers or other people's machines.
-- Send files with `cp <file>… <machine>:[path]` (like scp). Without a path the file goes to that machine's app folder and the received path is printed. `~/` and relative paths start from that machine's home. Folders cannot be sent yet.
-- To fetch a file from here on that machine, serve it over HTTP on `127.0.0.1` only, and pull it with `net forward <this machine> <port>` in that machine's shell. This machine may have another name in that machine's list, so check with `machines` there. When done, run `net stop` and close the room you made with `close --address`. A room opened by request closes with its last pane. If `where` still shows an empty room in the same folder, that machine runs an older version.
+- `sh <machine> -- <command>`. It passes standard input through and returns output, errors and the exit code as they are. 255 means the route did not open or was cut.
+- Wrap it as one argument when pipes, `&&` or `~` should be handled there: `sh mini 'cd ~/repo && git pull | tail'`. Separate words are passed as they are and not expanded again: `sh mini -- git commit -m "two words"`.
+- Set the folder with `--cwd`; the default is that machine's home. Stopping it here (Ctrl-C) stops the command there. Start work that should outlive the call with `nohup … &` on that machine.
+- Programs that ask back (passwords, editors) need a pane: make a room of that machine with `window-new --on machine --cwd /tmp`, run with `launch --address` on the returned address, then close it with `close --address`. `window-new` without `--on` opens a mirror room here and takes over what the user was looking at.
+- Send files and folders with `cp <file or folder>… <machine>:[path]` and fetch them with `cp <machine>:<path>… <destination>`, like scp. `~/` and relative paths start at that machine's home. An existing folder is merged only with `--merge`.
+- Read the record with `sh --log [machine] [N]`. Words that look like secrets are masked, but pass secrets through standard input, not on the command line.
+- If it says the app there is too old for KasaShell, that machine needs an update. Use ssh only for servers without KasaTerm and for this case. For a machine without KasaTerm, `machines connect ssh://user@host[:port] --name name` places a server there and adds it to the list. Tell the user first what gets installed (one server in `~/.local/bin` and a user process) and get permission. Do not install it on company servers or other people's machines.
 
 ## App screen and restart
 

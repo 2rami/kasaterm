@@ -5048,6 +5048,8 @@ pub(crate) enum SettingsAction {
     FocusMachineField(usize, bool),
     /// 「연결 기기」에서 그 기기의 편집을 펼치거나, 펼쳐 있으면 접는다.
     OpenDevice(String),
+    /// 펼친 기기에 다른 기기가 돌린 명령을 모두 보이거나 접는다.
+    ShowShellRuns,
     /// 빌드가 다른 기계 한 대에 현재 dist를 보낸다. 값은 명부의 정확한 ssh 대상.
     SyncMachine(String, String),
     /// 하단바에 **안 쓰는 계정의 한도까지** 세우는 스위치.

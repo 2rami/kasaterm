@@ -15,6 +15,7 @@ pub(crate) mod device_account;
 mod appearance_swatches;
 pub(crate) mod devices;
 pub(crate) mod phone_setup;
+pub(crate) mod shell_runs;
 mod sketches;
 mod device_art;
 use sketches::Sketch;
@@ -1071,6 +1072,7 @@ pub(crate) struct Snapshot {
     pub(crate) device_name_edit: Option<(String, String)>,
     /// 「편집」으로 펼친 기기.
     pub(crate) device_open: Option<String>,
+    pub(crate) shell_runs_open: bool,
     pub(crate) login_job: Option<crate::settings::LoginJob>,
     /// 로그인이 코드를 기다릴 때 그 칸에 든 값.
     pub(crate) login_code: String,
@@ -1357,6 +1359,7 @@ impl App {
             device_names: cache.device_names.clone(),
             device_name_edit: self.device_name_edit.clone(),
             device_open: scene.device_open.clone(),
+            shell_runs_open: scene.shell_runs_open,
             login_job: crate::settings::hidden_login_job(),
             login_code: self.login_code_edit.clone(),
             home_accounts: home_accounts_view(),

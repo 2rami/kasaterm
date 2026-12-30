@@ -30,6 +30,8 @@ ring = { workspace = true, optional = true }
 sha2.workspace = true
 # claude 신뢰 키(`claude_trust`)를 claude 와 같이 NFC 로 맞춘다. 이미 워크스페이스에 있는 버전이다.
 unicode-normalization.workspace = true
+# 폴더 `cp` 의 묶음. 맥 시스템 tar 는 한글 이름을 자모로 풀어 놓는다(`folder_tar`).
+tar.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [

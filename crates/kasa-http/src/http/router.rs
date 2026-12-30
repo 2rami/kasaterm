@@ -223,6 +223,8 @@ pub fn spawn_http_server_at(
                     .merge(schedule::routes(&backend))
                     .merge(tasks::routes(&backend))
                     .route("/net/tcp", get(kasa_remote::netfwd::tcp_ws_handler))
+                    .route("/shell/run", get(kasa_remote::shell::run_handler))
+                    .route("/shell/log", get(kasa_remote::shell::log_handler))
                     .route("/term/blocks", get(kasa_git::shell_blocks::term_blocks_get))
                     .merge(kasa_students::claude_mod::routes())
                     .merge(claude_hooks::routes(&backend))

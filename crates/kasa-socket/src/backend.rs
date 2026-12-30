@@ -1674,6 +1674,17 @@ pub trait Backend: Send + Sync {
         Err(anyhow::anyhow!("이 백엔드는 다른 기기로 파일을 못 보내요"))
     }
 
+    /// 다른 기기에서 명령 하나 돌리기(`shell.open`, `{machine, machine_id?, pane?, start}`) — CLI `sh`·폴더 `cp`. 돌려주는
+    /// `{port, key, machine}` 으로 CLI 가 이 기기 루프백에 붙는다. 길은 kasa-remote 에 있다.
+    fn shell_open(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        Err(anyhow::anyhow!("이 백엔드는 다른 기기에서 명령을 못 돌려요"))
+    }
+
+    /// 다른 기기가 돌린 것의 기록(`shell.log`, `{machine?, machine_id?, limit}`). 기기를 안 주면 이 기기 것.
+    fn shell_log(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        Err(anyhow::anyhow!("이 백엔드에는 카사셸 기록이 없어요"))
+    }
+
     /// Geometry of the panes in the visible window, as window-relative
     /// percentages — so a caller can see who sits where (right half, top
     /// third) and pick a spot to split. Default: empty (backends that don't

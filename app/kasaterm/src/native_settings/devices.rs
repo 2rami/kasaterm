@@ -38,6 +38,7 @@ pub(super) fn fixture(s: &mut Snapshot) {
             local: false,
         },
     ]);
+    shell_runs::fixture("작업용 미니");
     for row in Arc::make_mut(&mut s.machines) {
         if row.machine_id.as_deref() == Some("fixture-mini") {
             row.online = true;
@@ -301,6 +302,18 @@ fn paint_detail(
 
     if several && falling(s) {
         choice_row_with_id(g, s, hits, x, y, w, "일할 때 날씨", DropdownId::DeviceWeather(device.label.to_owned()), "다른 날씨", &super::device_weathers(s, device));
+    }
+    if let Some(runs) = shell_runs::of(device.label) {
+        let right = if runs.len() > 1 { trailing(g, s, hits, x + w, *y, shell_runs::button(s.shell_runs_open), SettingsAction::ShowShellRuns) } else { x + w };
+        flat_row(g, x, *y, w, shell_runs::TITLE, &if s.shell_runs_open { String::new() } else { shell_runs::latest(&runs) }, right - x);
+        *y += ROW_H;
+        for run in runs.iter().filter(|_| s.shell_runs_open) {
+            let line = fit(g, &run.line, w, 13.0, false);
+            draw_text(g, x, *y + 5.0, &line, 13.0, theme::text(), false);
+            let about = fit(g, &run.about, w, 11.0, false);
+            draw_text(g, x, *y + 23.0, &about, 11.0, if run.failed { theme::danger() } else { theme::text_dim() }, false);
+            *y += ROW_H;
+        }
     }
     let Some((index, machine)) = device.machine.filter(|(_, row)| !row.guest) else { return };
     if let Some(editor) = s.machine_edit.as_ref()
