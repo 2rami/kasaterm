@@ -28,6 +28,20 @@ impl App {
             DONE.store(true, std::sync::atomic::Ordering::Relaxed);
             return;
         }
+        if mode == "unnamed" {
+            // `claude --resume` 이 셸에 쳐진다 — 리그의 PATH 에는 진짜 하네스가 없어야 한다.
+            assert!(kasa_socket::isolated_collab_root().is_some(), "this probe binds a made-up conversation");
+            let sid = kasa_characters::character::new_session_id();
+            kasa_characters::character::bind_session_character(&sid, "요이").unwrap();
+            self.restore_session_state(&serde_json::json!({"active_session":0,"sessions":[{"active_window":0,"windows":[
+                {"leaf":{"was_agent":"claude","session_id":sid,"character":"","title":"이름 빈 대화","cwd":std::env::temp_dir()}}
+            ]}]}));
+            let seated: Vec<String> = self.ws.lock().unwrap().pane_character.values().cloned().collect();
+            assert_eq!(seated, ["요이"], "a conversation saved without a name comes back as itself");
+            eprintln!("[session-probe] PASS an unnamed conversation returns with its own character");
+            DONE.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
         if mode != "primary-close" && mode != "primary-preview" { return; }
         let mut state = STATE.lock().unwrap();
         if mode == "primary-preview" {

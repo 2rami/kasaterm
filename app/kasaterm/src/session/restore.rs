@@ -238,13 +238,7 @@ impl App {
                     return;
                 }
                 for leaf in super::local_restore::surfaces(leaf) {
-                    if let Some(c) = leaf
-                        .get("character")
-                        .and_then(|c| c.as_str())
-                        .filter(|s| !s.is_empty())
-                    {
-                        out.push(c.to_string());
-                    }
+                    out.extend(seated_character(leaf, kasa_characters::character::session_character));
                 }
                 return;
             }
@@ -268,9 +262,7 @@ impl App {
         }
         for rec in super::local_restore::hidden_records(state) {
             for surface in super::local_restore::surfaces(rec) {
-                if let Some(name) = surface["character"].as_str().filter(|s| !s.is_empty()) {
-                    out.push(name.to_owned());
-                }
+                out.extend(seated_character(surface, kasa_characters::character::session_character));
             }
         }
         out
@@ -912,14 +904,10 @@ impl App {
         // 멀쩡했고 옛 배정이 안 바뀐 것이었다).
         //
         // 대화는 안 끊긴다. 바뀌는 것은 이름·얼굴·말투뿐이고 `--resume` 은 그대로 탄다.
-        let stored_char = rec
-            .get("character")
-            .and_then(|c| c.as_str())
-            .filter(|s| !s.is_empty());
-        let saved_char = rec
-            .get("character")
-            .and_then(|c| c.as_str())
-            .filter(|s| !s.is_empty() && attach_target.is_none())
+        let stored_char = seated_character(rec, kasa_characters::character::session_character);
+        let saved_char = stored_char
+            .as_deref()
+            .filter(|_| attach_target.is_none())
             .filter(|s| {
                 // 저장된 세션 id 로 **수동 지정 면제**를 본다 — 사람이 직접 고른
                 // 자리는 명단을 바꿔도 지킨다(2026-08-26 지시: 「손으로 고른 건
@@ -1436,6 +1424,16 @@ pub(super) fn normalize_saved_agent_map_with(
     }
 }
 
+/// 저장된 자리의 캐릭터. 이름표가 비었어도 하네스가 돌던 대화면 그 대화에 굳은 이름을 쓴다 — 비운 채 되살리면
+/// 「끝난 실행」으로 굳어 그 대화가 살아 있는 한 이름을 다시 못 찾는다.
+pub(super) fn seated_character(rec: &serde_json::Value, bound: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let text = |key: &str| rec.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty());
+    text("character").map(str::to_string).or_else(|| {
+        saved_agent(rec)?;
+        bound(text("session_id")?)
+    })
+}
+
 /// 저장된 leaf 가 쓰던 모델 — 없으면 `None`(복원 명령에 플래그를 안 붙인다).
 ///
 /// 옛 저장본엔 이 키가 없다. 그때 빈 문자열이 아니라 `None` 이어야 하는 이유는,
@@ -1747,6 +1745,16 @@ mod agy_restore_tests {
         // 옛 저장본 — 이게 깨지면 버전 올림 한 번에 학생 pane 이 전부 셸이 된다.
         assert_eq!(saved_agent(&j(r#"{"was_claude":true}"#)), Some("claude"));
         assert_eq!(saved_agent(&j(r#"{}"#)), None);
+    }
+
+    #[test]
+    fn a_conversation_saved_without_a_name_gets_back_the_one_bound_to_it() {
+        let bound = |sid: &str| (sid == "s1").then(|| "요이".to_string());
+        let seat = |rec: &str| super::seated_character(&serde_json::from_str(rec).unwrap(), bound);
+        assert_eq!(seat(r#"{"was_agent":"claude","session_id":"s1","character":""}"#).as_deref(), Some("요이"));
+        assert_eq!(seat(r#"{"was_agent":"claude","session_id":"s1","character":"키리"}"#).as_deref(), Some("키리"), "저장된 이름이 먼저다");
+        assert_eq!(seat(r#"{"session_id":"s1"}"#), None, "하네스가 끝난 셸에는 아무도 앉지 않는다");
+        assert_eq!(seat(r#"{"was_agent":"claude","session_id":"s2"}"#), None);
     }
 
     #[test]
