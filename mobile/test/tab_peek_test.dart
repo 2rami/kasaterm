@@ -33,7 +33,7 @@ void main() {
   }
 
   Finder peek() => find.byType(TabPeek);
-  double faceLeft(WidgetTester tester) => tester.getTopLeft(find.descendant(of: peek(), matching: find.byType(StudentFace))).dx;
+  double faceTop(WidgetTester tester) => tester.getTopLeft(find.descendant(of: peek(), matching: find.byType(StudentFace))).dy;
 
   testWidgets('다음 탭이 내다보고, 누르면 넘어가며, 칸을 누르면 보던 탭이 열린다', (tester) async {
     await show(tester, [_pane('%1', '앞 일'), _pane('%2', '뒤 일')]);
@@ -50,29 +50,37 @@ void main() {
     expect(opened, ['%2']);
   });
 
-  testWidgets('살짝 나왔다 들어가고, 쑥 나왔다 숨는다', (tester) async {
+  testWidgets('맥 독처럼 낮게 한 번, 높이 두 번 튀고 바닥에서 쉰다', (tester) async {
     await show(tester, [_pane('%1', '앞 일'), _pane('%2', '뒤 일')]);
-    final hidden = faceLeft(tester);
-    final seen = <double>[];
-    for (var i = 0; i < 90; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-      seen.add(hidden - faceLeft(tester));
+    final floor = faceTop(tester);
+    final up = <double>[];
+    for (var i = 0; i < 480; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      up.add(floor - faceTop(tester));
     }
-    expect(seen.reduce((a, b) => a > b ? a : b), greaterThan(14), reason: '쑥 나온다');
-    final first = seen.indexWhere((d) => d > 5);
-    final full = seen.indexWhere((d) => d > 14);
-    expect(seen.sublist(first, full).any((d) => d < 1), isTrue, reason: '나오려다 한 번 도로 들어간다');
-    await tester.pumpAndSettle();
-    expect((faceLeft(tester) - hidden).abs(), lessThan(0.5), reason: '숨으면 멈춰 장면을 부르지 않는다');
+    final tops = [
+      for (var i = 1; i < up.length - 1; i++)
+        if (up[i] > 3 && up[i] >= up[i - 1] && up[i] > up[i + 1]) up[i],
+    ];
+    expect(tops.take(4).map((h) => (h / 24 * 10).round()), [4, 10, 10, 3]);
+    expect(up.last, 0, reason: '쉴 때는 바닥에 머리끝만 남는다');
   });
 
   testWidgets('부르는 뒤 탭이 먼저 서고, 동작 줄이기면 나온 채 멈춘다', (tester) async {
     await show(tester, [_pane('%1', '앞 일'), _pane('%2', '뒤 일', status: 'waiting', kind: 'question')], still: true);
     expect(find.text('뒤 일'), findsOneWidget);
-    final out = faceLeft(tester);
+    final out = faceTop(tester);
     await tester.pump(const Duration(seconds: 6));
-    expect(faceLeft(tester), out);
+    expect(faceTop(tester), out);
     expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('글이 쌓여 서는 칸은 이름이 먼저라 튈 자리를 비우지 않는다', (tester) async {
+    expect(TabPeek.nookOf(300), greaterThan(0));
+    expect(TabPeek.nookOf(183), 0);
+    await show(tester, [_pane('%1', '앞 일'), _pane('%2', '뒤 일')], width: 130);
+    expect(tester.takeException(), isNull);
+    expect(peek(), findsOneWidget);
   });
 
   testWidgets('탭이 하나면 내다보는 얼굴이 없다', (tester) async {

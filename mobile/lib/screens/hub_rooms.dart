@@ -288,6 +288,10 @@ class HubCell extends StatefulWidget {
     this.wrapPane,
   });
 
+  /// 이보다 좁으면 얼굴과 그림만 두고, 이만큼 넓으면 이름과 상태가 한 줄에 선다.
+  static const faceOnly = 92.0;
+  static const oneLine = 236.0;
+
   final Server server;
   final Pane? pane;
 
@@ -390,12 +394,12 @@ class _HubCellState extends State<HubCell> {
               Positioned.fill(
                 child: LayoutBuilder(
                   builder: (context, box) => Align(
-                    alignment: Alignment.centerRight,
+                    alignment: Alignment.bottomRight,
                     child: TabPeek(
                       key: ValueKey('peek-${next.id}'),
                       server: widget.server,
                       pane: next,
-                      nook: TabPeek.nookOf(box.maxWidth),
+                      cell: box.biggest,
                       onTurn: () => _flip(1),
                     ),
                   ),
@@ -550,14 +554,14 @@ class _HubCellState extends State<HubCell> {
       builder: (context, box) {
         final wide = box.maxWidth;
         // 「계정 …」처럼 잘린 글은 아무것도 못 가른다 — 좁은 칸은 얼굴과 그림만 둔다.
-        if (wide < 92) {
+        if (wide < HubCell.faceOnly) {
           return Center(
             child: wide >= 54 && mark != null
                 ? Row(mainAxisSize: MainAxisSize.min, children: [face, const SizedBox(width: 5), mark.iconOnly()])
                 : FittedBox(fit: BoxFit.scaleDown, child: face),
           );
         }
-        if (wide >= 236) {
+        if (wide >= HubCell.oneLine) {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 9),
             child: Row(
