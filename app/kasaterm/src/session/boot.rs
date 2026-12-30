@@ -234,8 +234,6 @@ impl App {
                 if !crate::verification_run() {
                     kasa_device::agent_accounts::spawn();
                     kasa_device::agent_chains::spawn();
-                    #[cfg(not(test))]
-                    kasa_remote::conversation_archive::spawn(backend.clone());
                     kasa_http::unregister_clients();
                 }
                 Some(port)

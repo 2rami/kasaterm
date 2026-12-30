@@ -1,12 +1,12 @@
 //! Account archives outlive the desktop connection; byte commits never expose a partial append.
+//! Nothing uploads here since 2026-12-30: phones keep only the last screen they showed. The gateway still serves what was
+//! stored, for apps that have not updated yet.
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub mod sync;
-pub use sync::spawn;
 #[cfg(test)]
 mod tests;
 

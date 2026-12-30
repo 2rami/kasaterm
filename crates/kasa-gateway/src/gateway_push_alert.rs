@@ -158,7 +158,7 @@ fn payload(body: AlertBody, device: &str, machine_id: &str) -> Result<(Value, Op
             "sound": "default",
             "thread-id": format!("{machine}/{}", body.pane),
             "mutable-content": 1,
-            // 뒤에 있는 폰 앱을 잠깐 깨워 그 칸 대화를 미리 받게 한다(폰 `ConversationCache.prefetch`).
+            // 뒤에 있는 폰 앱을 잠깐 깨워 그 칸 대화를 미리 받게 한다(폰 `LastScreens.fetch`).
             "content-available": 1,
         },
         "machine": machine,
