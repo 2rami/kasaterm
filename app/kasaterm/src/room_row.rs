@@ -168,8 +168,6 @@ pub(crate) struct Seat {
     pub hover: bool,
     /// 끌던 칸이 여기 놓인다.
     pub drop: bool,
-    /// 장을 넘기는 중 — 판과 테두리는 제자리에 남아 따로 그린다.
-    pub sliding: bool,
 }
 
 pub(crate) fn radius(h: f32) -> f32 { 12.0_f32.min(h * 0.3) }
@@ -193,27 +191,38 @@ pub(crate) fn frame(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, seat: Seat, gr
 
 /// 칸 하나 — 작은 얼굴, 하는 일, 상태(그림 · 낱말). 조용한 칸은 창처럼 옅은 테두리만 두른다. 채운 판은 보는 칸과 사람을 부르는 칸에만 서고, 부르는 판은
 /// 그 색으로 숨쉰다 — 모든 칸이 판이던 때는 어느 방의 어느 칸을 봐야 하는지 갈리지 않았다.
-pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
-    const FACE: f32 = 30.0;
+pub(crate) fn cell(g: &mut gpu::GpuRenderer, rect: Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
+    shell(g, rect, p, seat);
+    content(g, rect, p, mark, seat);
+}
+
+/// 칸의 바탕과 테두리.
+pub(crate) fn shell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, seat: Seat) {
     if w < 8.0 || h < 8.0 { return; }
     let base = theme::rooms_bg();
     let calls = matches!(p.signal, Some(PaneSignal::Yours | PaneSignal::Trouble));
     let r = radius(h);
     let ground = plate(p, seat).unwrap_or(base);
-    if !seat.sliding && ground != base { g.round_rect_fill(x, y, w, h, r, ground); }
-    // 보는 칸은 창 테두리와 같은 색을 두른다 — 두 곳이 같은 칸을 가리킨다. 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
-    let inset = if seat.cur && !seat.drop { 3.0 } else { 0.0 };
-    if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); }
-    else {
-        if p.running_behind && !p.busy && !calls {
-            let (x, y, w, h) = crate::render::snapped(g.scale(), (x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset));
-            let r = (r - inset).max(2.0);
-            g.round_rect_stroke(x, y, w, h, r, 1.5, PaneSignal::Behind.tone());
-            crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, ground);
-        }
-        else if !seat.cur && !seat.sliding { frame(g, (x, y, w, h), seat, ground); }
-        if seat.cur && !seat.sliding { frame(g, (x, y, w, h), seat, ground); }
+    if ground != base { g.round_rect_fill(x, y, w, h, r, ground); }
+    if seat.drop { g.round_rect_stroke(x, y, w, h, r, 1.5, theme::accent()); return; }
+    let behind = p.running_behind && !p.busy && !calls;
+    if behind {
+        // 보는 칸은 창 테두리와 같은 색을 두른다 — 두 곳이 같은 칸을 가리킨다. 기기색으로 두르면 노란 기기가 「확인」과 헷갈린다. 그 칸이 부르거나 뒤에서 돌면 상태의 테는 한 겹 안에 선다.
+        let inset = if seat.cur { 3.0 } else { 0.0 };
+        let (x, y, w, h) = crate::render::snapped(g.scale(), (x + inset, y + inset, w - 2.0 * inset, h - 2.0 * inset));
+        let r = (r - inset).max(2.0);
+        g.round_rect_stroke(x, y, w, h, r, 1.5, PaneSignal::Behind.tone());
+        crate::pane_signal::dash(g, (x, y, w, h), r, 1.5, ground);
     }
+    if seat.cur || !behind { frame(g, (x, y, w, h), seat, ground); }
+}
+
+/// 칸 안의 얼굴·이름·상태.
+pub(crate) fn content(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mark: Option<&crate::sidebar_map::Mark>, seat: Seat) {
+    const FACE: f32 = 30.0;
+    if w < 8.0 || h < 8.0 { return; }
+    let base = theme::rooms_bg();
+    let ground = plate(p, seat).unwrap_or(base);
     let face = FACE.min(h - 6.0).min(w - 6.0);
     let narrow = w < 74.0;
     let (fx, fy) = (if narrow { x + (w - face) * 0.5 } else { x + 9.0 }, y + (h - face) * 0.5);
@@ -246,7 +255,7 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     let ask = p.ask.as_ref().filter(|_| p.signal == Some(PaneSignal::Yours));
     let ask_opts = gpu::DrawOpts { font_size: size - 1.0, color: theme::lerp(ground, theme::text(), 0.86), bold: false, italic: false };
     // 넓고 낮은 칸은 이름과 상태가 한 줄에 선다. 묻는 칸은 그 아래에 무엇을 묻는지 적는다.
-    if one_line(w, h) {
+    if w >= 176.0 && h < 54.0 {
         let said = mark.map_or(0.0, |m| m.width(g).min(w * 0.42));
         let top = if ask.is_some() { mid - line_h } else { mid - size * 0.5 - 1.0 };
         crate::sidebar_map::with_fitted(g, &p.title, (right - said - 8.0 - left).max(0.0), size, false, 0, |g, fit| {
@@ -269,9 +278,6 @@ pub(crate) fn cell(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, mar
     if let Some(ask) = ask { ask_line(g, &ask.text, left, below, right - left, ask_opts); }
     if let Some(mark) = mark { mark.paint_at(g, left, below + told - STATUS_H * 0.5 + 1.0, right - left); }
 }
-
-/// 이름과 상태가 한 줄에 서는 넓고 낮은 칸.
-pub(crate) fn one_line(w: f32, h: f32) -> bool { w >= 176.0 && h < 54.0 }
 
 fn ask_line(g: &mut gpu::GpuRenderer, text: &str, x: f32, y: f32, room: f32, opts: gpu::DrawOpts) {
     crate::sidebar_map::with_fitted(g, text, room.max(0.0), opts.font_size, false, 0, |g, fit| {

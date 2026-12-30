@@ -261,7 +261,7 @@ fn card_body(width: f32, decks: &[Deck<'_>], tucked: usize) -> (f32, f32) {
     let mut tops: Vec<i32> = decks.iter().filter_map(|deck| deck[0].rect).map(|r| (r[1] * 1000.0) as i32).collect();
     tops.sort_unstable();
     tops.dedup();
-    let body = if decks.is_empty() { 0.0 } else { metrics.body_h(decks.len(), tops.len()) };
+    let body = if decks.is_empty() { 0.0 } else { metrics.body_h(decks.len(), tops.len(), decks.iter().any(|deck| deck.len() > 1)) };
     (body, tucked as f32 * metrics.retained_h())
 }
 
@@ -544,7 +544,7 @@ fn draw_cell(
     let dragging = drag.is_some_and(|d| d == row.remote_id.as_str());
     let drop_here = drag.is_some_and(|d| d != row.remote_id.as_str()) && hover;
     g.hover_pointer |= hover && !row.closed;
-    let seat = crate::room_row::Seat { cur, hover, drop: drop_here, sliding: false };
+    let seat = crate::room_row::Seat { cur, hover, drop: drop_here };
     // 넘겨 보는 장. 보고 있던 것이 없으면 이름이 있는 탭이 칸의 얼굴이다.
     let front = deck.iter().position(|r| !r.name.is_empty()).unwrap_or(0);
     let face = |deck: &[&state::MachinesColRow], done: Option<bool>| {
@@ -1723,7 +1723,7 @@ mod tests {
         let mut collapsed = std::collections::HashSet::new();
         let full = content_height(&m, &collapsed, SIDEBAR_W);
         collapsed.insert(room_key("test", None, "A"));
-        assert_eq!(full - content_height(&m, &collapsed, SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(3, 1) + CARD_FOOT);
+        assert_eq!(full - content_height(&m, &collapsed, SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(3, 1, false) + CARD_FOOT);
         assert_eq!(rows(&m).len(), 4);
         assert_eq!(rooms(&m).iter().map(|(r, l)| (r.as_str(), l.len())).collect::<Vec<_>>(), [("A", 3), ("B", 1)]);
     }
@@ -1743,8 +1743,8 @@ mod tests {
         assert_eq!(stacks[0].iter().map(|r| r.remote_id.as_str()).collect::<Vec<_>>(), ["%8"]);
         assert_eq!(stacks[1].iter().map(|r| r.remote_id.as_str()).collect::<Vec<_>>(), ["%12", "%2"]);
         assert_eq!(content_height(&m, &Default::default(), SIDEBAR_W),
-            2.0 * (SIDEBAR_TAB_H + SIDEBAR_TAB_GAP + CARD_FOOT) + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, 1)
-                + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(1, 1) + PANE_H + 8.0,
+            2.0 * (SIDEBAR_TAB_H + SIDEBAR_TAB_GAP + CARD_FOOT) + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, 1, true)
+                + crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(1, 1, false) + PANE_H + 8.0,
             "칸이 하나인 방도 그 칸을 보인다");
     }
 
@@ -1812,7 +1812,7 @@ mod tests {
         assert_ne!(room_key("test", None, "same"), room_key("other", None, "same"));
         let collapsed = [key.clone()].into_iter().collect();
         let full = content_height(&m, &Default::default(), SIDEBAR_W);
-        assert_eq!(full - content_height(&m, &collapsed, SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, 1) + CARD_FOOT);
+        assert_eq!(full - content_height(&m, &collapsed, SIDEBAR_W), crate::chrome::SidebarMetrics::new(SIDEBAR_W).body_h(2, 1, false) + CARD_FOOT);
     }
 
     #[test]

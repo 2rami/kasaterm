@@ -1,5 +1,5 @@
-//! 배치도 칸에 앉은 탭들을 한 장씩 넘겨 본다 — 폰 `HubCell` 과 같다. 칸 위에서 옆으로 쓸거나 아래 점을 누르면 넘어가고, 칸을 누르면
-//! 보고 있던 탭이 열린다. 넘기는 것은 보기만 바꾼다. 원래 칸의 앞 탭은 그대로다. 다음 장의 얼굴은 오른쪽 아래에 숨어 있다가 맥 독의 아이콘처럼 튄다.
+//! 배치도 칸에 앉은 탭들 — 칸 위에 작은 탭 줄이 서고, 아래에 고른 탭이 보인다(폰 `HubCell` 과 같다). 탭을 누르거나 칸 위에서 옆으로
+//! 쓸면 넘어가고, 칸을 누르면 보고 있던 탭이 열린다. 넘기는 것은 보기만 바꾼다. 원래 칸의 앞 탭은 그대로다.
 use super::*;
 use crate::chrome::slide::{SwipeTravel, NOTCH};
 use crate::motion::Glide;
@@ -9,6 +9,9 @@ use crate::sidebar_map::Mark;
 use std::cell::RefCell;
 
 type Rect = (f32, f32, f32, f32);
+
+/// 칸 위 탭 줄의 높이. 탭이 여럿인 칸이 있는 방은 이만큼 키가 커서 아래 글이 줄지 않는다.
+pub(crate) const TAB_BAR: f32 = 17.0;
 
 /// 탭 하나의 얼굴과 상태.
 pub(crate) struct Sheet {
@@ -35,9 +38,8 @@ struct Spot {
     front: usize,
     real: usize,
     cell: Rect,
-    dots: Rect,
-    /// 다음 장의 얼굴이 지금 보이는 자리.
-    peek: Rect,
+    /// 누르면 그 장으로 넘어가는 자리.
+    chips: Vec<(usize, Rect)>,
 }
 
 #[derive(Default)]
@@ -69,19 +71,40 @@ impl TabPages {
             .unwrap_or(front)
     }
 
-    fn turn(&mut self, key: &str, step: isize) -> bool {
-        let Some((tabs, front)) = self.spots.borrow().iter().find(|s| s.key == key).map(|s| (s.tabs.clone(), s.front)) else { return false };
-        let at = self.shown(key, tabs.iter().map(String::as_str), front);
-        let next = (at as isize + step).rem_euclid(tabs.len() as isize) as usize;
-        let turns = self.turned.get(key).map_or(0, |t| t.turns) + 1;
-        self.turned.insert(key.to_owned(), Turned {
-            tab: tabs[next].clone(), front: tabs[front].clone(), from: tabs[at].clone(), forward: step > 0, turns,
-        });
-        true
+    fn turn(&mut self, key: &str, step: isize) {
+        let Some((at, count)) = self.seen(key) else { return };
+        self.show(key, (at as isize + step).rem_euclid(count as isize) as usize, step > 0);
     }
 
-    pub(crate) fn dots_of(&self, key: &str) -> Option<Rect> {
-        self.spots.borrow().iter().find(|s| s.key == key).map(|s| s.dots)
+    /// 그 칸에서 지금 보이는 장과 장 수.
+    fn seen(&self, key: &str) -> Option<(usize, usize)> {
+        let spots = self.spots.borrow();
+        let spot = spots.iter().find(|s| s.key == key)?;
+        Some((self.shown(key, spot.tabs.iter().map(String::as_str), spot.front), spot.tabs.len()))
+    }
+
+    fn show(&mut self, key: &str, next: usize, forward: bool) {
+        let Some((at, _)) = self.seen(key) else { return };
+        let Some((tab, from, front)) = self.spots.borrow().iter().find(|s| s.key == key)
+            .and_then(|s| Some((s.tabs.get(next)?.clone(), s.tabs[at].clone(), s.tabs[s.front].clone()))) else { return };
+        let turns = self.turned.get(key).map_or(0, |t| t.turns) + 1;
+        self.turned.insert(key.to_owned(), Turned { tab, front, from, forward, turns });
+    }
+
+    /// 누른 자리의 탭 — 칸의 열쇠와 장. 이미 보고 있는 탭이면 없다. 칸을 누른 것과 같다.
+    fn chip_at(&self, at: (f32, f32)) -> Option<(String, usize)> {
+        let (key, next) = {
+            let spots = self.spots.borrow();
+            let spot = spots.iter().find(|s| inside(s.cell, at))?;
+            (spot.key.clone(), spot.chips.iter().find(|(_, r)| inside(*r, at))?.0)
+        };
+        (self.seen(&key)?.0 != next).then_some((key, next))
+    }
+
+    pub(crate) fn chip_of(&self, key: &str, tab: &str) -> Option<Rect> {
+        let spots = self.spots.borrow();
+        let spot = spots.iter().find(|s| s.key == key)?;
+        spot.chips.iter().find(|(i, _)| spot.tabs[*i] == tab).map(|(_, r)| *r)
     }
 
     /// 칸에 서 있는 것이 앞 탭이 아니면 그 탭.
@@ -104,85 +127,66 @@ impl TabPages {
         let from = turned.filter(|t| t.tab == sheets[at].id && gone < 1.0)
             .and_then(|t| Some((sheets.iter().find(|s| s.id == t.from)?, if t.forward { 1.0 } else { -1.0 })));
         let (x, y, w, h) = cell;
-        let peek = match from {
-            None => peek(g, cell, key, sheets, at, seat),
+        let chips = chips(cell, sheets.len(), at);
+        let bar = if chips.is_empty() { 0.0 } else { TAB_BAR };
+        let body = (x, y + bar, w, h - bar);
+        crate::room_row::shell(g, cell, &sheets[at].person, seat);
+        let mut lit = chips.iter().find(|(i, _)| *i == at).map(|(_, r)| *r);
+        match from {
+            None => crate::room_row::content(g, body, &sheets[at].person, sheets[at].mark.as_ref(), seat),
             Some((old, side)) => {
                 let gone = gone.max(0.0);
-                // 판과 테두리는 제자리다 — 같이 밀면 모난 판 모서리가 둥근 테두리 밖으로 나온다.
-                if let Some(plate) = crate::room_row::plate(&sheets[at].person, seat) { g.round_rect_fill(x, y, w, h, crate::room_row::radius(h), plate); }
-                g.push_clip(x + 1.0, y, w - 2.0, h);
-                // 글 폭은 넘기는 동안에도 멈춘 때와 같다 — 다 넘어온 순간 이름이 다시 잘리지 않게.
+                g.push_clip(x + 1.0, body.1, w - 2.0, body.3);
                 for (sheet, shift) in [(old, -side * w * gone), (&sheets[at], side * w * (1.0 - gone))] {
-                    crate::room_row::cell(g, (x + shift, y, w - nook(w, h), h), &sheet.person, sheet.mark.as_ref(), Seat { sliding: true, ..seat });
+                    crate::room_row::content(g, (x + shift, body.1, w, body.3), &sheet.person, sheet.mark.as_ref(), seat);
                 }
                 g.pop_clip();
-                crate::room_row::frame(g, cell, seat, theme::rooms_bg());
-                (0.0, 0.0, 0.0, 0.0)
+                let was = chips.iter().find(|(i, _)| sheets[*i].id == old.id).map(|(_, r)| r.0);
+                if let (Some(lit), Some(was)) = (lit.as_mut(), was) { lit.0 += (was - lit.0) * (1.0 - gone).clamp(0.0, 1.0); }
             }
-        };
-        let dots = dots(g, cell, sheets, at);
-        self.spots.borrow_mut().push(Spot { key: key.to_owned(), tabs: sheets.iter().map(|s| s.id.clone()).collect(), front, real, cell: visible, dots, peek });
+        }
+        let ground = crate::room_row::plate(&sheets[at].person, seat).unwrap_or(theme::rooms_bg());
+        if let Some((x, y, w, h)) = lit { g.round_rect_fill(x, y, w, h, 5.0, theme::lerp(ground, theme::text(), 0.18)); }
+        for (i, chip) in &chips { tab_chip(g, *chip, &sheets[*i].person, ground); }
+        // 눌러야 할 자리는 보이는 것보다 넉넉하다. 탭 줄이 못 서는 낮은 칸은 아래 점이 다음 장을 부른다.
+        let chips = if chips.is_empty() { vec![((at + 1) % sheets.len(), dots(g, cell, sheets, at))] }
+            else { chips.into_iter().map(|(i, (cx, _, cw, _))| (i, (cx - 1.0, y, cw + 2.0, TAB_BAR + 2.0))).collect() };
+        self.spots.borrow_mut().push(Spot { key: key.to_owned(), tabs: sheets.iter().map(|s| s.id.clone()).collect(), front, real, cell: visible, chips });
     }
 }
 
-/// 얼굴이 튈 자리로 글이 비우는 폭. 상태가 오른쪽 끝에 서는 칸만 비운다. 글이 쌓여 서는 칸은 오른쪽 아래가 비어 있다.
-fn nook(w: f32, h: f32) -> f32 { if crate::room_row::one_line(w, h) { 31.0 } else { 0.0 } }
-
-/// 튀는 얼굴의 크기와 오른쪽 틈. 얼굴만 서는 아주 좁은 칸은 그 얼굴을 덜 가리게 작다.
-fn hopper(w: f32, h: f32) -> (f32, f32) {
-    let (size, side): (f32, f32) = if w < 74.0 { (20.0, 4.0) } else if w < 150.0 { (27.0, 5.0) } else { (30.0, 7.0) };
-    (size.min(h - 10.0), side)
+/// 탭 줄에 서는 장들과 그 자리. 다 못 서면 보고 있는 장이 들게 자른다. 칸이 낮거나 좁아 둘도 못 서면 비운다.
+fn chips((x, y, w, h): Rect, count: usize, at: usize) -> Vec<(usize, Rect)> {
+    const LEAST: f32 = 18.0;
+    const MOST: f32 = 56.0;
+    const GAP: f32 = 2.0;
+    const SIDE: f32 = 8.0;
+    let room = w - 2.0 * SIDE + GAP;
+    let shown = count.min((room / (LEAST + GAP)).max(0.0) as usize);
+    if shown < 2 || h < TAB_BAR + 30.0 { return Vec::new(); }
+    let each = (room / shown as f32 - GAP).min(MOST);
+    let first = (at + 1).saturating_sub(shown);
+    (first..first + shown).map(|i| (i, (x + SIDE + (i - first) as f32 * (each + GAP), y + 4.0, each, 15.0))).collect()
 }
 
-/// 맥 독의 아이콘처럼 튄다 — 한 바퀴(초)와 튀는 높이들. 나올 듯 말 듯 낮게 한 번, 높이 두 번, 잔걸음 한 번.
-const HOP_LOOP: f32 = 8.0;
-const HOPS: [f32; 4] = [0.36, 1.0, 1.0, 0.3];
-/// 높이 1 을 튀었다 내려오는 때(초). 낮게 튀면 그만큼 짧아야 같은 무게로 보인다.
-const HOP_SECS: f32 = 0.64;
-/// 포인터를 올렸거나 움직임을 줄였을 때 멈춰 서는 높이.
-const HOP_HELD: f32 = 0.5;
-
-/// 그 때의 높이와, 다음에 튀기까지 남은 때. 튀는 중이면 0.
-fn hop_at(t: f32) -> (f32, f32) {
-    let now = t.rem_euclid(HOP_LOOP);
-    let mut t = now;
-    for top in HOPS {
-        let span = HOP_SECS * top.sqrt();
-        if t < span { let p = t / span; return (top * 4.0 * p * (1.0 - p), 0.0); }
-        t -= span;
+/// 탭 하나 — 작은 얼굴과 상태의 점. 쉬는 탭은 점이 없고, 뒤에서 도는 탭은 빈 고리다. 좁으면 점이 얼굴 어깨에 앉는다.
+fn tab_chip(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, p: &Person, ground: [u8; 4]) {
+    const FACE: f32 = 13.0;
+    const DOT: f32 = 5.0;
+    let tone = p.signal.map(PaneSignal::tone).or_else(|| p.busy.then(theme::success));
+    let beside = tone.is_some() && w >= 30.0;
+    let (fx, fy) = (x + (w - FACE - if beside { DOT + 4.0 } else { 0.0 }) * 0.5, y + (h - FACE) * 0.5);
+    g.round_rect_fill(fx, fy, FACE, FACE, FACE * 0.5, theme::lerp(ground, theme::text(), 0.17));
+    if p.who.is_empty() || !crate::sprites::draw_student_face(g, &p.who, fx, fy, FACE) {
+        g.queue_icon(p.icon, fx + 2.0, fy + 2.0, FACE - 4.0, theme::text_dim());
     }
-    (0.0, HOP_LOOP - now)
+    let Some(tone) = tone else { return };
+    let (dx, dy) = if beside { (fx + FACE + 4.0, y + (h - DOT) * 0.5) } else { (fx + FACE - DOT + 1.5, fy - 1.0) };
+    if !beside { g.round_rect_fill(dx - 1.0, dy - 1.0, DOT + 2.0, DOT + 2.0, DOT * 0.5 + 1.0, ground); }
+    if p.signal == Some(PaneSignal::Behind) { g.round_rect_stroke(dx, dy, DOT, DOT, DOT * 0.5, 1.2, tone); } else { g.round_rect_fill(dx, dy, DOT, DOT, DOT * 0.5, tone); }
 }
 
-/// 멈춘 칸 — 지금 장을 그리고, 다음 장의 얼굴을 오른쪽 아래에 숨긴다. 얼굴이 보이는 자리를 돌려준다.
-fn peek(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, key: &str, sheets: &[Sheet], at: usize, seat: Seat) -> Rect {
-    /// 쉴 때 바닥 위로 남는 머리끝 — 다 숨으면 뒤에 탭이 있는 줄 모른다.
-    const WISP: f32 = 10.0;
-    if let Some(plate) = crate::room_row::plate(&sheets[at].person, seat) { g.round_rect_fill(x, y, w, h, crate::room_row::radius(h), plate); }
-    crate::room_row::cell(g, (x, y, w - nook(w, h), h), &sheets[at].person, sheets[at].mark.as_ref(), Seat { sliding: true, ..seat });
-    let (up, rest) = if seat.hover || crate::motion::still() { (HOP_HELD, f32::INFINITY) } else {
-        // 칸마다 때를 어긋나게 — 여럿이 한꺼번에 튀면 눈이 어지럽다.
-        let late = key.bytes().fold(0u32, |sum, b| sum.wrapping_mul(31).wrapping_add(u32::from(b))) % 80;
-        hop_at(crate::sprites::anim_phase_secs() + late as f32 * 0.1)
-    };
-    if rest.is_finite() { crate::sprites::chrome_changes_in((rest * 1000.0).max(crate::sprites::CHROME_BEAT_MS)); }
-    let next = &sheets[(at + 1) % sheets.len()].person;
-    let (size, side) = hopper(w, h);
-    let floor = y + h - 2.0;
-    // 다 튀면 발이 바닥에서 조금 뜬다.
-    let (fx, fy) = (x + w - size - side, floor - WISP - (size - WISP + 4.0) * up);
-    g.push_clip(fx, y + 2.0, size, h - 4.0);
-    if next.who.is_empty() || !crate::sprites::draw_student_face(g, &next.who, fx, fy, size) {
-        g.queue_icon(next.icon, fx + (size - 18.0) * 0.5, fy, 18.0, theme::text_dim());
-    }
-    g.pop_clip();
-    crate::room_row::frame(g, (x, y, w, h), seat, theme::rooms_bg());
-    // 쉴 때 머리끝만 겨누지 않아도 되게 조금 넉넉히.
-    let top = fy.min(floor - 16.0);
-    (fx - 3.0, top, x + w - fx + 3.0, y + h - top)
-}
-
-/// 칸 아래 가운데의 점 — 몇 장 가운데 몇째인지. 사람을 부르거나 끝난 탭의 점은 그 색이라, 안 보이는 장이 불러도 어느 쪽인지 안다. 누를 자리를 돌려준다.
+/// 탭 줄이 못 서는 칸의 아래 가운데 점 — 몇 장 가운데 몇째인지. 사람을 부르거나 끝난 탭의 점은 그 색이라, 안 보이는 장이 불러도 어느 쪽인지 안다. 누를 자리를 돌려준다.
 fn dots(g: &mut gpu::GpuRenderer, (x, y, w, h): Rect, sheets: &[Sheet], at: usize) -> Rect {
     const LONG: f32 = 8.0;
     const DOT: f32 = 4.0;
@@ -270,13 +274,15 @@ impl App {
         true
     }
 
-    /// 칸 아래 점이나 튀는 얼굴을 누르면 다음 장. 옆으로 굴릴 수 없는 마우스의 길이다.
-    pub(crate) fn tab_dots_click(&mut self, at: (f32, f32)) -> bool {
+    /// 칸 위 탭을 누르면 그 탭이 보인다. 보고 있는 탭이면 `false` — 칸을 누른 것으로 친다.
+    pub(crate) fn tab_chip_click(&mut self, at: (f32, f32)) -> bool {
         if self.lite || self.tabs_on_top || self.activity.on { return false; }
         let pages = &mut self.info.navigation.pages;
-        let Some(key) = pages.spots.borrow().iter().find(|s| (inside(s.dots, at) || inside(s.peek, at)) && inside(s.cell, at)).map(|s| s.key.clone()) else { return false };
+        let Some((key, next)) = pages.chip_at(at) else { return false };
+        let forward = pages.seen(&key).is_some_and(|(at, _)| next > at);
+        pages.show(&key, next, forward);
         self.chrome_dirty = true;
-        pages.turn(&key, 1)
+        true
     }
 
     /// 배치도 칸을 눌렀다 — 넘겨 보던 탭이 있으면 그 탭을 앞에 세워 연다.
@@ -302,7 +308,7 @@ mod tests {
 
     fn pages(tabs: &[&str], front: usize) -> TabPages {
         let pages = TabPages::default();
-        pages.spots.borrow_mut().push(Spot { key: "%1".into(), tabs: tabs.iter().map(|t| t.to_string()).collect(), front, real: front, cell: (0.0, 0.0, 100.0, 48.0), dots: (40.0, 36.0, 20.0, 12.0), peek: (80.0, 0.0, 20.0, 48.0) });
+        pages.spots.borrow_mut().push(Spot { key: "%1".into(), tabs: tabs.iter().map(|t| t.to_string()).collect(), front, real: front, cell: (0.0, 0.0, 100.0, 65.0), chips: chips((0.0, 0.0, 100.0, 65.0), tabs.len(), front) });
         pages
     }
 
@@ -328,20 +334,25 @@ mod tests {
     }
 
     #[test]
-    fn the_face_hops_low_then_high_and_lands_each_time() {
-        let up = |t: f32| hop_at(t).0;
-        let (mut landed, mut tops) = (0.0, Vec::new());
-        for top in HOPS {
-            let span = HOP_SECS * top.sqrt();
-            assert!(up(landed) < 0.01, "starts from the floor");
-            tops.push(up(landed + span * 0.5));
-            landed += span;
-        }
-        assert!(tops.iter().zip(HOPS).all(|(seen, top)| (seen - top).abs() < 0.01), "{tops:?}");
-        assert_eq!(up(landed + 0.1), 0.0);
-        assert!(hop_at(landed + 0.1).1 > 4.0, "resting, nothing needs repainting");
-        assert_eq!(hop_at(0.1).1, 0.0);
-        assert!((0..800).all(|i| (up(i as f32 * 0.01 + 0.01) - up(i as f32 * 0.01)).abs() < 0.08));
+    fn pressing_a_tab_shows_it_and_the_one_in_view_is_left_to_the_cell() {
+        let mut p = pages(&["%1", "%2", "%3"], 0);
+        let middle = |p: &TabPages, tab| { let r = p.chip_of("%1", tab).unwrap(); (r.0 + r.2 * 0.5, r.1 + r.3 * 0.5) };
+        assert_eq!(p.chip_at(middle(&p, "%1")), None, "already in view: the press opens the cell");
+        let (key, next) = p.chip_at(middle(&p, "%3")).unwrap();
+        p.show(&key, next, true);
+        assert_eq!(p.peeked("%1").as_deref(), Some("%3"));
+        assert_eq!(p.chip_at((50.0, 50.0)), None, "below the tabs is the cell");
+    }
+
+    #[test]
+    fn tabs_that_do_not_fit_keep_the_one_in_view() {
+        let shown = |w: f32, h: f32, at| chips((0.0, 0.0, w, h), 9, at).iter().map(|(i, _)| *i).collect::<Vec<_>>();
+        assert_eq!(shown(240.0, 65.0, 0).len(), 9);
+        assert_eq!(shown(100.0, 83.0, 0), [0, 1, 2, 3]);
+        assert_eq!(shown(100.0, 83.0, 7), [4, 5, 6, 7]);
+        assert!(shown(50.0, 83.0, 0).is_empty() && shown(240.0, 40.0, 0).is_empty(), "too small for a row of tabs");
+        let row = chips((10.0, 0.0, 100.0, 83.0), 9, 8);
+        assert!(row.iter().all(|(_, r)| r.0 >= 18.0 && r.0 + r.2 <= 102.0));
     }
 
     #[test]

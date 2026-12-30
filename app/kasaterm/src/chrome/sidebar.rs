@@ -15,9 +15,11 @@ impl SidebarMetrics {
         if self.density.is_wide() { 40.0 } else { crate::SIDEBAR_ROW_H }
     }
 
-    /// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮고, 나란한 칸은 이름 두 줄과 상태가 선다.
-    pub(crate) fn body_h(self, panes: usize, stacked: usize) -> f32 {
-        if panes < 2 { 48.0 } else { 66.0 * stacked.max(1) as f32 }
+    /// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮고, 나란한 칸은 이름 두 줄과 상태가 선다. 탭이 여럿인 칸이 있으면
+    /// 줄마다 탭 줄만큼 크다.
+    pub(crate) fn body_h(self, panes: usize, stacked: usize, tabbed: bool) -> f32 {
+        let bar = if tabbed { crate::tab_pages::TAB_BAR } else { 0.0 };
+        if panes < 2 { 48.0 + bar } else { (66.0 + bar) * stacked.max(1) as f32 }
     }
 
     pub(crate) fn undocked(self, count: usize) -> (usize, f32, f32, f32) {
@@ -60,9 +62,10 @@ mod tests {
     #[test]
     fn a_room_grows_by_stacked_rows_not_by_cells_side_by_side() {
         let m = SidebarMetrics::new(240.0);
-        assert!(m.body_h(1, 1) < m.body_h(2, 1), "칸이 하나면 한 줄이라 낮다");
-        assert_eq!(m.body_h(2, 1), m.body_h(3, 1));
-        assert_eq!(m.body_h(4, 2), 2.0 * m.body_h(2, 1));
-        assert_eq!(m.body_h(2, 0), m.body_h(2, 1), "자리를 모르는 이전 버전 기기도 한 줄은 선다");
+        assert!(m.body_h(1, 1, false) < m.body_h(2, 1, false), "칸이 하나면 한 줄이라 낮다");
+        assert_eq!(m.body_h(2, 1, false), m.body_h(3, 1, false));
+        assert_eq!(m.body_h(4, 2, false), 2.0 * m.body_h(2, 1, false));
+        assert_eq!(m.body_h(4, 2, true) - m.body_h(4, 2, false), 2.0 * crate::tab_pages::TAB_BAR, "줄마다 탭 줄이 들어간다");
+        assert_eq!(m.body_h(2, 0, false), m.body_h(2, 1, false), "자리를 모르는 이전 버전 기기도 한 줄은 선다");
     }
 }

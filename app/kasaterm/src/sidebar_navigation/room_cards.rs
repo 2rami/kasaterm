@@ -271,7 +271,7 @@ mod tests {
         let (shown, tucked) = split_decks("peer", &list, &cards);
         assert_eq!((shown[0][0].remote_id.as_str(), tucked[0][0].remote_id.as_str()), ("%2", "%1"));
         let after = content_height(&m, folds, crate::SIDEBAR_W, &cards, &crate::motion::Glide::default());
-        assert_eq!(after - before, metrics.retained_h() + metrics.body_h(1, 1) - metrics.body_h(2, 1), "남은 칸은 그대로 서고 숨긴 칸은 꼬리로 간다");
+        assert_eq!(after - before, metrics.retained_h() + metrics.body_h(1, 1, false) - metrics.body_h(2, 1, false), "남은 칸은 그대로 서고 숨긴 칸은 꼬리로 간다");
         assert_eq!(card_body(crate::SIDEBAR_W, &[], 2), (0.0, 2.0 * metrics.retained_h()));
         assert_eq!(deck_cell_key(&m, "%1"), Some(cell_key("peer", &m.remote[0])));
     }

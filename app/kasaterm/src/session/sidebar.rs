@@ -152,7 +152,8 @@ impl App {
             .map(|c| c.pane_id.clone())
             .collect();
         let metrics = crate::chrome::SidebarMetrics::new(self.tab_strip_w());
-        let body_h = if leaves.is_empty() { 0.0 } else { metrics.body_h(leaves.len(), self.room_stack(i)) };
+        let tabbed = { let ws = self.ws.lock().unwrap(); leaves.iter().any(|leaf| ws.panes.get(leaf).is_some_and(|p| p.tabs.len() > 1)) };
+        let body_h = if leaves.is_empty() { 0.0 } else { metrics.body_h(leaves.len(), self.room_stack(i), tabbed) };
         let strip_h = metrics.undocked(undocked.len()).3;
         let full_h = body_h + strip_h + hidden.len() as f32 * metrics.retained_h() + SIDEBAR_ROW_PAD;
         // 접고 펴기·줄이 늘고 주는 것 모두 높이 하나가 새 자리로 가라앉는다 — 아래 카드는 그만큼 따라온다.
