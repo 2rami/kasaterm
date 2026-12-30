@@ -8,7 +8,7 @@
 
 | 작업 | 읽을 곳 |
 |---|---|
-| 코드 수정·검사·커밋·배포 | [개발 절차](skills/kasapane/references/develop.md) |
+| 코드 수정·검사·커밋·배포 | [개발 절차](docs/develop.md) |
 | 화면·상호작용 변경 | [디자인 공통 규칙과 해당 화면 절](docs/design.md) |
 | 검증 앱 실행 | [격리 규칙과 필요한 리그 절](docs/verify-app.md) |
 | 학생 협업·칸 조작·긴 잡·결과물 전달·이사 | [kasapane의 해당 주제](skills/kasapane/SKILL.md) |

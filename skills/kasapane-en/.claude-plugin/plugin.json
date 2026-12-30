@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "kasapane",
+  "version": "0.7.0",
+  "description": "How to use KasaTerm panes, work together and deliver results, read one topic at a time",
+  "author": {
+    "name": "2rami",
+    "url": "https://github.com/2rami"
+  },
+  "homepage": "https://github.com/2rami/kasaterm",
+  "repository": "https://github.com/2rami/kasaterm",
+  "license": "MIT",
+  "keywords": [
+    "kasaterm",
+    "tmux",
+    "pane",
+    "collaboration",
+    "terminal"
+  ],
+  "skills": [
+    "."
+  ]
+}

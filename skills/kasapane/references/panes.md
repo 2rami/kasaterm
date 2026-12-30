@@ -22,7 +22,7 @@
 
 자주 쓰는 조회: `where --json`, `peek <대상> N`, `activity <대상> N`, `capture --window /절대/경로.png`.
 명령이 끝나기·글이 뜨기를 기다릴 때는 `peek`를 되풀이하지 않고 `wait <대상>`·`launch <대상> --wait`를 쓴다(`guide jobs`).
-만들기·이름·배치·닫기 옵션은 `kasaterm-cli <명령> --help`로 그 명령만 본다. 화면 검증을 위해 앱을 띄운다면 먼저 `guide develop`의 격리 규칙을 따른다.
+만들기·이름·배치·닫기 옵션은 `kasaterm-cli <명령> --help`로 그 명령만 본다.
 
 ## 다른 기기에서 명령 돌리기
 

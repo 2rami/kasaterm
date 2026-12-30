@@ -1054,6 +1054,7 @@ impl App {
             }
             SettingsAction::UiLanguage(language) => {
                 socket::write_setting("language", serde_json::json!(language));
+                crate::pane_shims::kasapane_skill_follows_language();
             }
             SettingsAction::DiskWarnGib(gib) => {
                 socket::write_setting("disk_warn_free_gib", serde_json::json!(gib));

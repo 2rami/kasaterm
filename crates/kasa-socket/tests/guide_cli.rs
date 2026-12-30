@@ -3,11 +3,16 @@ use std::process::{Command, Output};
 use kasa_socket::guidance::TOPICS;
 
 fn cli(args: &[&str], socket: &str) -> Output {
+    cli_with(args, socket, None)
+}
+
+fn cli_with(args: &[&str], socket: &str, settings: Option<&std::path::Path>) -> Output {
     Command::new(env!("CARGO_BIN_EXE_kasaterm-cli"))
         .args(args)
         .env_clear()
         .env("KASATERM_SOCKET_PATH", socket)
         .env("CMUX_SOCKET_PATH", socket)
+        .envs(settings.map(|path| ("KASATERM_SETTINGS_FILE", path)))
         .current_dir(std::env::temp_dir())
         .output()
         .expect("run CLI without a real app or pane")
@@ -61,6 +66,23 @@ fn guide_rejects_unknown_topics_and_stray_arguments() {
         assert!(!text.contains("/missing-kasa-guide-test"), "contacted socket: {text}");
         assert!(out.stdout.is_empty());
     }
+}
+
+/// 앱 화면을 영어로 쓰는 사람의 에이전트는 영어 지침을 받는다. 설정이 없거나 깨졌으면 앱 화면처럼 한국어다.
+#[test]
+fn guide_follows_the_language_setting() {
+    use kasa_socket::guidance::Lang;
+    let dir = std::env::temp_dir().join(format!("kt-guide-cli-lang-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let settings = dir.join("settings.json");
+    for (body, lang) in [(r#"{"language":"en"}"#, Lang::En), (r#"{"language":"ko"}"#, Lang::Ko), (r#"{"language":"xx"}"#, Lang::Ko), ("{}", Lang::Ko), ("{", Lang::Ko)] {
+        std::fs::write(&settings, body).unwrap();
+        for topic in TOPICS {
+            let out = cli_with(&["guide", topic.name], "/missing-kasa-guide-test/socket", Some(&settings));
+            assert_eq!(String::from_utf8(out.stdout).unwrap().trim_end(), topic.text(lang).text.trim_end(), "{body}: {}", topic.name);
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

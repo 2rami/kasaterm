@@ -11,7 +11,7 @@ import sys
 LEAD = "새|옛|이전|최신|구|신|안정|미리보기|설치|릴리스|배포"
 WORD = re.compile(rf"(?<![가-힣])(?:{LEAD}) ?판(?![단넬정매독별결례권자소서])|<판>|(?<![가-힣])판 번호")
 # 찾는 낱말을 스스로 적는 파일과, 실제 터미널 출력을 그대로 옮긴 시험 재료.
-SKIP = {"scripts/check-wording.py", "skills/kasapane/references/develop.md", "crates/kasa-screen/src/reflow.rs"}
+SKIP = {"scripts/check-wording.py", "docs/develop.md", "crates/kasa-screen/src/reflow.rs"}
 
 
 def main():

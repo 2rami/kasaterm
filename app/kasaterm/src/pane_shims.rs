@@ -51,10 +51,26 @@ pub(crate) fn write_shim(path: &std::path::Path, body: impl AsRef<[u8]>) -> std:
 
 /// 칸의 claude·codex 가 싣는 kasapane 스킬을 셰임 자리에 깐다(`$SELF_DIR/kasapane`). 실행 지침에 붙이던 시작 안내를
 /// 대신한다 — 늘 지킬 규칙은 스킬 설명으로 늘 실리고 본문은 필요할 때만 읽힌다. 사용자가 따로 깐 같은 이름의 플러그인보다
-/// `--plugin-dir` 이 이긴다. 같은 내용이면 건드리지 않는다 — claude 는 플러그인 폴더가 바뀌면 다시 싣는다.
+/// `--plugin-dir` 이 이긴다. 같은 내용이면 건드리지 않는다 — claude 는 플러그인 폴더가 바뀌면 다시 싣는다. 글은 앱의
+/// 「언어」를 따른다.
 pub(crate) fn install_kasapane_skill(shim_dir: &std::path::Path) {
+    write_kasapane_skill(shim_dir, skill_lang());
+}
+
+fn skill_lang() -> kasa_socket::guidance::Lang {
+    kasa_socket::guidance::Lang::of(&crate::socket::read_ui_language())
+}
+
+/// 언어를 바꾸면 이미 떠 있는 칸의 스킬도 그 말로 바꾼다.
+pub(crate) fn kasapane_skill_follows_language() {
+    if let Some(dir) = std::env::var_os("KASATERM_TMUX_SHIM_DIR") {
+        install_kasapane_skill(std::path::Path::new(&dir));
+    }
+}
+
+fn write_kasapane_skill(shim_dir: &std::path::Path, lang: kasa_socket::guidance::Lang) {
     let root = shim_dir.join("kasapane");
-    for (file, text) in kasa_socket::guidance::skill_files() {
+    for (file, text) in kasa_socket::guidance::skill_files(lang) {
         let path = root.join(file);
         if std::fs::read(&path).is_ok_and(|cur| cur == text.as_bytes()) {
             continue;
@@ -897,7 +913,7 @@ mod tests {
         std::fs::write(src.join("AGENTS.md"), "GLOBAL_GUIDE").unwrap();
         install_claude_hook_shim(&dir);
         install_codex_shim(&dir);
-        for (file, text) in kasa_socket::guidance::skill_files() {
+        for (file, text) in kasa_socket::guidance::skill_files(skill_lang()) {
             assert_eq!(std::fs::read_to_string(dir.join("kasapane").join(file)).unwrap(), text, "{file}");
         }
         let skill_dir = dir.join("kasapane").to_string_lossy().replace('\\', "/");
@@ -936,6 +952,20 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// 말을 바꾸면 같은 자리의 글이 모두 갈린다 — 한 파일이라도 앞 언어로 남으면 스킬이 두 말로 섞인다.
+    #[test]
+    fn the_kasapane_skill_changes_language_in_place() {
+        use kasa_socket::guidance::{Lang, skill_files};
+        let dir = std::env::temp_dir().join(format!("kt-guide-lang-{}", uuid::Uuid::new_v4()));
+        for lang in [Lang::Ko, Lang::En, Lang::Ko] {
+            write_kasapane_skill(&dir, lang);
+            for (file, text) in skill_files(lang) {
+                assert_eq!(std::fs::read_to_string(dir.join("kasapane").join(file)).unwrap(), text, "{lang:?}: {file}");
+            }
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// codex 칸 홈의 skills 는 원본 스킬을 하나씩 이은 폴더다 — 이전 버전처럼 폴더째 이으면 kasapane 이 사용자의
     /// 전역 스킬 폴더에 들어간다. 이전 버전이 건 폴더 링크는 링크만 걷고 원본은 그대로 둔다.
     #[cfg(unix)]
@@ -961,7 +991,7 @@ mod tests {
             let pane_skills = ch.join("skills");
             assert!(!pane_skills.symlink_metadata().unwrap().file_type().is_symlink(), "칸 홈의 skills 는 제 폴더다");
             assert_eq!(std::fs::read_to_string(pane_skills.join("alpha/SKILL.md")).unwrap(), "ALPHA");
-            assert_eq!(std::fs::read_to_string(pane_skills.join("kasapane/SKILL.md")).unwrap(), kasa_socket::guidance::skill_files()[0].1);
+            assert_eq!(std::fs::read_to_string(pane_skills.join("kasapane/SKILL.md")).unwrap(), kasa_socket::guidance::skill_files(skill_lang())[0].1);
             assert!(!src.join("skills/kasapane").exists(), "원본 스킬 폴더엔 안 들어간다");
         }
         std::fs::remove_dir_all(dir).unwrap();

@@ -127,7 +127,7 @@ fn run() -> Result<Option<Response>> {
         _ => None,
     };
     if let Some(rest) = guide_args {
-        let text = guide_text(rest)?;
+        let text = guide_text(rest, crate::guidance::Lang::from_settings())?;
         let _ = writeln!(std::io::stdout().lock(), "{}", text.trim_end());
         return Ok(None);
     }
@@ -975,14 +975,19 @@ fn run_board_watch(socket_path: &str, interval_secs: u64) -> Result<()> {
 }
 
 /// `guide [주제]` — 실린 지침에서 주제 하나만 고른다. 남는 인자는 오타일 수 있어 버리지 않고 멈춘다.
-fn guide_text(args: &[String]) -> Result<String> {
+fn guide_text(args: &[String], lang: crate::guidance::Lang) -> Result<String> {
+    use crate::guidance::{Lang, index, topic};
     match args {
-        [] => Ok(crate::guidance::index()),
-        [flag] if matches!(flag.as_str(), "-h" | "--help" | "help") => Ok(crate::guidance::index()),
-        [name] => crate::guidance::topic(name)
-            .map(|t| t.text.to_string())
-            .ok_or_else(|| anyhow!("모르는 지침 주제: {name}\n\n{}", crate::guidance::index().trim_end())),
-        [_, extra @ ..] => Err(anyhow!("guide 는 주제 하나만 받아요 — 남는 인자: {}", extra.join(" "))),
+        [] => Ok(index(lang)),
+        [flag] if matches!(flag.as_str(), "-h" | "--help" | "help") => Ok(index(lang)),
+        [name] => topic(name).map(|t| t.text(lang).text.to_string()).ok_or_else(|| {
+            let unknown = if lang == Lang::En { "unknown guide topic" } else { "모르는 지침 주제" };
+            anyhow!("{unknown}: {name}\n\n{}", index(lang).trim_end())
+        }),
+        [_, extra @ ..] => {
+            let one = if lang == Lang::En { "guide takes one topic — extra arguments" } else { "guide 는 주제 하나만 받아요 — 남는 인자" };
+            Err(anyhow!("{one}: {}", extra.join(" ")))
+        }
     }
 }
 
@@ -5034,8 +5039,9 @@ mod tests {
         assert_eq!(ok.params["title"], "보드 걷기");
         let body = ok.params["body"].as_str().unwrap();
         assert!(body.contains("본문 한 줄"), "{body}");
+        use crate::guidance::Lang;
         for topic in crate::guidance::TOPICS {
-            assert!(!body.contains(topic.text.trim()), "{} 원문은 브리프에 안 싣는다", topic.name);
+            assert!(!body.contains(topic.text(Lang::Ko).text.trim()), "{} 원문은 브리프에 안 싣는다", topic.name);
         }
         let reply = super::build_request("tell", &v(&["%1", "답장", "한 줄"])).unwrap();
         let reply = reply.params["body"].as_str().unwrap();
@@ -5054,23 +5060,26 @@ mod tests {
     #[test]
     fn guide_reads_one_bundled_topic_and_refuses_stray_input() {
         let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let index = crate::guidance::index();
-        for args in [v(&[]), v(&["--help"]), v(&["-h"]), v(&["help"])] {
-            assert_eq!(super::guide_text(&args).unwrap(), index, "{args:?}");
-        }
-        for topic in crate::guidance::TOPICS {
-            assert!(index.contains(topic.name), "목록에 {} 가 있다", topic.name);
-            let text = super::guide_text(&v(&[topic.name])).unwrap();
-            assert_eq!(text, topic.text);
-            assert!(!text.trim().is_empty(), "{}", topic.name);
-            for other in crate::guidance::TOPICS.iter().filter(|o| o.name != topic.name) {
-                assert_ne!(text.trim(), other.text.trim(), "{} 와 {} 는 따로 읽힌다", topic.name, other.name);
+        use crate::guidance::Lang;
+        for (lang, unknown, extra) in [(Lang::Ko, "모르는 지침 주제: colab", "남는 인자: media"), (Lang::En, "unknown guide topic: colab", "extra arguments: media")] {
+            let index = crate::guidance::index(lang);
+            for args in [v(&[]), v(&["--help"]), v(&["-h"]), v(&["help"])] {
+                assert_eq!(super::guide_text(&args, lang).unwrap(), index, "{args:?}");
             }
+            for topic in crate::guidance::TOPICS {
+                assert!(index.contains(topic.name), "목록에 {} 가 있다", topic.name);
+                let text = super::guide_text(&v(&[topic.name]), lang).unwrap();
+                assert_eq!(text, topic.text(lang).text);
+                assert!(!text.trim().is_empty(), "{}", topic.name);
+                for other in crate::guidance::TOPICS.iter().filter(|o| o.name != topic.name) {
+                    assert_ne!(text.trim(), other.text(lang).text.trim(), "{} 와 {} 는 따로 읽힌다", topic.name, other.name);
+                }
+            }
+            let err = super::guide_text(&v(&["colab"]), lang).unwrap_err().to_string();
+            assert!(err.contains(unknown) && err.contains("collab"), "{err}");
+            let err = super::guide_text(&v(&["collab", "media"]), lang).unwrap_err().to_string();
+            assert!(err.contains(extra), "{err}");
         }
-        let err = super::guide_text(&v(&["colab"])).unwrap_err().to_string();
-        assert!(err.contains("모르는 지침 주제: colab") && err.contains("collab"), "{err}");
-        let err = super::guide_text(&v(&["collab", "media"])).unwrap_err().to_string();
-        assert!(err.contains("남는 인자: media"), "{err}");
     }
 
     #[test]

@@ -20,7 +20,6 @@ description: 카사텀 칸 규칙 — 소환된 캐릭터도 사용자에게 직
 | 보여 줄 그림·캡처·음성·영상·PDF·웹 카드 전달 | `kasaterm-cli guide media` | [결과물](references/media.md) |
 | 다른 기기로 세션 옮기기 | `kasaterm-cli guide transfer` | [이사](references/transfer.md) |
 | 폰·다른 컴퓨터를 카사텀에 추가 | `kasaterm-cli guide devices` | [기기 추가](references/devices.md) |
-| 카사텀 자체의 코드·화면 수정 | `kasaterm-cli guide develop` | [개발](references/develop.md) |
 | 사람 대신 init.lua 고치기·Lua 스크립트 | `kasaterm-cli guide lua` | [Lua](references/lua.md) |
 
 `guide`는 앱 연결 없이 현재 디렉터리와 무관하게 주제 하나를 출력한다. 이전 버전 CLI에 명령이 없으면 위의 같은 원문을 읽는다. 앱을 임의로 재시작하지 않는다.
