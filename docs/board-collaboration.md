@@ -131,7 +131,7 @@ Neither pins a separate pane title. The pane title follows the session name even
 (`send_text`), waits for the row with that `surface_key` to carry a session, then
 sends the brief with a remote `tell`. Its result is the pane's board address
 (`--json`: `{surface,address,message_id,state,wait}`). The caller is on another
-machine, so `done` does not come back to the calling pane; wait with
+machine, so the end of the work does not come back to the calling pane; wait with
 `board --wait name@machine --since <ms>`.
 A room tidy across machines is `window-new --on` → `move` → `close` the empty
 shell → `rename-window --room`.

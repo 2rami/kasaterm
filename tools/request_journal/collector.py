@@ -242,13 +242,13 @@ class Collector:
         if request is None:
             return
         evidence = {"kind": "board_observation", "observed_at": utc_now(), "surface_id": source["pane"], "machine": source["machine"]}
-        outcome, age = row.get("done_outcome"), row.get("done_ago_secs")
-        if outcome in {"succeeded", "failed"} and isinstance(age, (int, float)) and age >= 0:
-            reported_at = datetime.now(timezone.utc) - timedelta(seconds=age)
+        finished = row.get("finished_at_ms")
+        if isinstance(finished, int) and finished > 0:
+            finished_at = datetime.fromtimestamp(finished / 1000, timezone.utc)
             created = _time(request["created_at"])
-            if created is not None and created <= reported_at:
-                evidence.update(done_outcome=outcome, done_summary=row.get("done_summary"), reported_at=reported_at.isoformat())
-                self.store.set_reported_status(request["id"], "reported_done" if outcome == "succeeded" else "needs_attention", evidence, origin="board")
+            if created is not None and created <= finished_at:
+                evidence["finished_at"] = finished_at.isoformat()
+                self.store.set_reported_status(request["id"], "reported_done", evidence, origin="board")
                 return
         status = row.get("status")
         if status in {"working", "building", "waiting", "blocked"}:

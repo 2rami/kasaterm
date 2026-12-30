@@ -188,6 +188,9 @@ pub struct ResponseEnd {
     /// 마지막 턴이 스스로 깨어날 예약을 걸고 끝났다(`ScheduleWakeup` 등) — 끝남이 아니다. 모르는 옛 원본은 false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub continues: bool,
+    /// 사람이 이 칸에 직접 시킨 마지막 말의 열쇠(16진). 바뀐 뒤의 첫 끝만 사람을 부른다. 모르는 옛 원본엔 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
 }
 
 /// One pane's self-reported activity, published to a shared board so
@@ -416,21 +419,9 @@ pub struct PaneActivity {
     /// 구독 플랜 이름(실측 "plus"). 같은 사용률도 플랜에 따라 뜻이 달라 함께 싣는다.
     #[serde(default)]
     pub plan_type: Option<String>,
-    /// 명시적 완료 보고(`pane_done`) — "succeeded" | "failed". None=보고 없음.
-    /// 새 브리프를 받아 다시 working 이 되면 board 빌더가 지운다(스테일 방지).
-    /// status 칸과 별개인 이유: status 는 "지금 뭘 하나"(순간), 이건 "맡은 일이
-    /// 어떻게 끝났나"(결과)라 겹쳐 쓰면 정확 일치 소비부가 죽는다.
+    /// 맡은 일을 마치고 쉬기 시작한 때(epoch ms) — 뒤에서 도는 일·예약·오류·질문이 남았으면 없다. 다시 일하면 걷힌다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub done_outcome: Option<String>,
-    /// 완료 보고 한 줄 요약 — 뭘 했고 뭐가 남았는지. done_outcome 없이는 안 실린다.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub done_summary: Option<String>,
-    /// 보고 후 경과 초 — UI 가 "3분 전 완료" 상대 표시를 하도록 절대시각 대신 나이.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub done_ago_secs: Option<u64>,
-    /// 보고 시각(epoch ms) — 보고마다 다른 열쇠라 다른 기기가 같은 보고로 두 번 울리지 않는다.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub done_at_ms: Option<u64>,
+    pub finished_at_ms: Option<u64>,
     /// **화면에 없는 pane**(사용자가 닫았거나 숨김 — PTY 는 재부착 대비로 돈다).
     /// 사용자가 닫은 pane 은 화면에서 사라졌는데 board 에는 멀쩡히 떠서, 학생들이
     /// 거기가 닫힌 줄 모르고 새 일을 시켰다(사용자 2026-08-15 「내가 pane 닫아도
@@ -1155,14 +1146,6 @@ pub trait Backend: Send + Sync {
     /// "idle"(답 없이 방치). 기본은 종류를 버리고 `attention` 으로 넘긴다.
     fn attention_kind(&self, surface_id: &str, _kind: &str, reason: &str) -> Result<()> {
         self.attention(surface_id, reason)
-    }
-    /// 학생의 명시적 완료 보고 — 브리프를 마친 pane 이 `kasaterm-cli done` 으로
-    /// 부른다. board 의 완료 판정을 idle 추정에서 자기 보고 정본으로 바꾸는 자리:
-    /// transcript 휴리스틱은 "놀고 있음"만 알지 "성공/실패로 끝났음"은 모른다.
-    /// `outcome` 은 "succeeded" | "failed" 둘뿐(자유 텍스트 금지 — status 칸과 같은
-    /// 정확 일치 소비 함정을 처음부터 막는다). Default unsupported.
-    fn pane_done(&self, _surface_id: &str, _outcome: &str, _summary: &str) -> Result<()> {
-        anyhow::bail!("pane_done unsupported by this backend")
     }
     /// 로그인 금고의 상태·만들기·등록 시작 — 설정 화면의 「금고 만들기」·「이 기기 등록」과 같은 일이다. 열쇠 지문
     /// 확인과 폰 믿기는 사람이 두 화면을 맞춰 보는 자리라 여기 없다.

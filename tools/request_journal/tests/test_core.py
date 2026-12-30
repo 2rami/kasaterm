@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 import unittest
 
 from tools.request_journal.collector import Collector, loopback_url
@@ -250,7 +251,7 @@ class CollectorTests(unittest.TestCase):
         request = self.store.list_requests()[0]
         self.assertEqual((request["reported_status"], request["applied_status"]), ("received", "unknown"))
         self.assertEqual(len(self.store.list_sources()), 1)
-        self.collector.board[0].update(done_outcome="succeeded", done_ago_secs=0, done_summary="Explicit report")
+        self.collector.board[0].update(finished_at_ms=int(time.time() * 1000) + 1000)
         self.collector.poll_once()
         self.assertEqual(self.store.get_request(request["id"])["reported_status"], "reported_done")
         self.assertEqual(self.store.get_request(request["id"])["applied_status"], "unknown")

@@ -34,10 +34,9 @@ const TRACKED: &[&str] = &[
     // 감시 중인 학생을 노는 학생으로 보고 새 일을 얹는다(2026-09-29 시라유키·쿠모).
     "background",
     "subagents",
-    "done_outcome",
-    "done_summary",
-    // 보고 시각(epoch ms) — `wait --since` 가 옛 브리프의 보고를 가른다.
-    "done_at_ms",
+    // 맡은 일을 마치고 쉬는 칸인가, 그때가 언제였나(epoch ms) — `wait --since` 가 옛 브리프의 끝을 가른다.
+    "finished",
+    "finished_at_ms",
     "detached",
     "place_state",
     // 이 칸을 부른(summon·split) 칸의 surface_key — 그 칸이 사는 기기의 `spawned-by.json` 기준. 모르면 null.
@@ -238,7 +237,7 @@ pub fn guard_observation(
     for key in ["title", "request", "progress"] {
         row[key] = json!("");
     }
-    for key in ["character", "harness", "done_outcome", "done_summary", "done_at_ms", "background", "subagents"] {
+    for key in ["character", "harness", "finished", "finished_at_ms", "background", "subagents"] {
         row[key] = Value::Null;
     }
     row["status"] = json!("unknown");
@@ -964,7 +963,7 @@ mod tests {
     fn observation_rechecks_binding_session_surface_and_pty_before_publication() {
         let original = json!({"address":{"machine_id":"m","surface_key":"stable","surface_id":"%1","session_id":"old","instance_id":"server"},
             "title":"old title","request":"old private request","progress":"old private reply","character":"old character",
-            "harness":"codex","done_outcome":"succeeded","done_summary":"old completion","status":"idle"});
+            "harness":"codex","finished":true,"finished_at_ms":7,"status":"idle"});
         let mut unchanged = original.clone();
         assert!(guard_observation(
             &mut unchanged,
@@ -998,7 +997,7 @@ mod tests {
             for name in ["title", "request", "progress"] {
                 assert_eq!(row[name], "");
             }
-            assert!(row["done_summary"].is_null());
+            assert!(row["finished"].is_null() && row["finished_at_ms"].is_null());
             assert_eq!(row["status"], "unknown");
         }
     }

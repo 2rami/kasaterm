@@ -24,7 +24,8 @@ struct Pane {
     /// 기다림의 종류(`permission`·`question`·`idle`). 낱말 `waiting` 하나로는 사람을
     /// 부르는 기다림과 방치를 못 가른다.
     attention_kind: Option<String>,
-    done_outcome: Option<String>,
+    /// 맡은 일을 마치고 쉰다.
+    finished: bool,
     observed_at_ms: u64,
     freshness: String,
 }
@@ -96,10 +97,9 @@ fn digest(data: &Snapshot) -> crate::sidebar_pulse::PulseDigest {
 
 /// 기다리는 까닭 한 줄 — 종류가 앞, 무슨 일감인지가 뒤.
 fn waiting_line(row: &Pane) -> String {
-    let kind = match (row.done_outcome.as_deref(), row.attention_kind.as_deref()) {
-        (Some("failed"), _) => "실패 보고",
-        (_, Some("permission")) => "승인 기다림",
-        (_, Some("question")) => "답 기다림",
+    let kind = match row.attention_kind.as_deref() {
+        Some("permission") => "승인 기다림",
+        Some("question") => "답 기다림",
         _ => "확인 필요",
     };
     let task = plain(&row.title, 60);
@@ -116,7 +116,7 @@ fn pane_name(row: &Pane) -> &str {
         .unwrap_or_else(|| if row.title.is_empty() { &row.address.surface_id } else { &row.title })
 }
 
-/// 0 = 사람 차례, 3 = 하는 중, 5 = 끝(완료 보고). 나머지는 세지 않는다.
+/// 0 = 사람 차례, 3 = 하는 중, 5 = 끝. 나머지는 세지 않는다.
 fn status_rank(row: &Pane) -> u8 {
     if row.freshness != "fresh" { return 2; }
     // 방치(60초 조용)는 「답을 마치고 다음 지시를 기다림」이라 사람을 부르지 않는다 —
@@ -126,11 +126,7 @@ fn status_rank(row: &Pane) -> u8 {
             .is_some_and(crate::agent_state::WaitKind::needs_you) {
         return 0;
     }
-    match row.done_outcome.as_deref() {
-        Some("succeeded") => return 5,
-        Some("failed") => return 0,
-        _ => {}
-    }
+    if row.finished { return 5; }
     match row.status.as_str() {
         "working" | "running" | "building" | "thinking" | "compacting" => 3,
         "idle" => 4,
@@ -154,17 +150,17 @@ mod tests {
     fn probe() -> serde_json::Value {
         let at = 1_000_000_u64;
         let panes: Vec<serde_json::Value> = [
-            ("device-a", "쿠모", "working", "fresh", None, None),
-            ("device-a", "니지", "waiting", "fresh", Some("question"), None),
-            ("device-a", "아사히", "idle", "fresh", None, None),
-            ("device-b", "쿠모", "idle", "fresh", None, Some("succeeded")),
-            ("device-b", "", "unknown", "fresh", None, None),
-            ("device-c", "나기", "working", "stale", None, None),
+            ("device-a", "쿠모", "working", "fresh", None, false),
+            ("device-a", "니지", "waiting", "fresh", Some("question"), false),
+            ("device-a", "아사히", "idle", "fresh", None, false),
+            ("device-b", "쿠모", "idle", "fresh", None, true),
+            ("device-b", "", "unknown", "fresh", None, false),
+            ("device-c", "나기", "working", "stale", None, false),
         ].into_iter().enumerate().map(|(index, (machine, character, status, freshness, kind, done))| serde_json::json!({
             "id": format!("{machine}/surface-{index}"),
             "address": {"machine_id": machine, "surface_key": format!("surface-{index}"), "surface_id": format!("%{}", index % 3 + 1)},
             "machine_label": machine, "character": character, "title": "주문 내역 화면 점검",
-            "status": status, "attention_kind": kind, "done_outcome": done,
+            "status": status, "attention_kind": kind, "finished": done,
             "observed_at_ms": if freshness == "fresh" { at - 4_000 } else { at - 180_000 }, "freshness": freshness,
         })).collect();
         serde_json::json!({"schema_version": 1, "panes": panes,

@@ -16,7 +16,7 @@ pub(crate) struct PulseCounts {
     /// 승인·질문으로 사람을 부르는 칸과 실패 보고 — 보드의 「확인 필요」.
     pub(crate) yours: usize,
     pub(crate) working: usize,
-    /// 성공 완료 보고가 서 있는 칸. 다음 턴을 시작하면 보드에서 빠진다.
+    /// 맡은 일을 마치고 쉬는 칸.
     pub(crate) done: usize,
 }
 

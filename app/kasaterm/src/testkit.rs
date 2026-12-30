@@ -166,11 +166,11 @@ impl App {
             self.window_focused = false;
             for source in ["runtime", "transcript"] {
                 self.ring_phone(&pane, "Notification probe", None, "Report 101", "done", String::new(),
-                    source, crate::chrome::BellEntry::Report(101));
+                    source, crate::chrome::BellEntry::Finished(101));
             }
             self.window_focused = true;
             self.ring_phone(&pane, "Notification probe", None, "Report 102", "done", String::new(),
-                "visible", crate::chrome::BellEntry::Report(102));
+                "visible", crate::chrome::BellEntry::Finished(102));
             self.window_focused = focused;
             self.unread_panes.insert(pane);
             return;

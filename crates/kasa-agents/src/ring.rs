@@ -1,15 +1,14 @@
 //! 사람을 부를 때와 그때 할 말 — 데스크톱 OS 알림과 폰 푸시가 이것 하나를 쓴다(docs/design.md 「에이전트 알림 판정」).
 //!
-//! 부르는 것은 넷뿐이다: 승인 기다림·질문 기다림·막힘(막힘·승인 필요·재시작 필요·실패 보고, 오래 가는 오류)·정말 다
-//! 끝남. 턴이 끝날 때마다 울리니 백그라운드 작업을 기다리며 턴을 몇 번이고 끝내는 학생 때문에 정작 봐야 할 승인·완료가
-//! 묻혔고, 데스크톱과 폰이 서로 다른 규칙으로 울어 한쪽에만 오는 알림이 생겼다.
+//! 부르는 것은 셋뿐이다: 승인 기다림·질문 기다림·정말 다 끝남. 턴이 끝날 때마다 울리니 백그라운드 작업을 기다리며 턴을
+//! 몇 번이고 끝내는 학생 때문에 정작 봐야 할 승인·완료가 묻혔고, 데스크톱과 폰이 서로 다른 규칙으로 울어 한쪽에만 오는
+//! 알림이 생겼다.
 //!
 //! 「정말 다 끝남」은 정상 종료한 턴 + 그 칸에 도는 백그라운드 작업·하위 에이전트·모니터 없음 + 스스로 깨어날 예약 없음이
-//! [`SETTLE`] 동안 그대로일 때다. 학생의 완료 보고(`kasaterm-cli done`)가 가장 확실한 끝이라, 보고가 있으면 그 턴의 끝은
-//! 보고한 일과 같은 일로 묶는다. 막힘 보고도 그 턴이 끝나야 울린다 — 학생이 선생님께 사연을 말하는 답 글이 그때 선다.
+//! [`SETTLE`] 동안 그대로일 때다. 그중 **사람이 시킨 말 뒤의 첫 끝**만 사람을 부른다([`Ring::asked`]) — 다른 칸이 시킨 일의
+//! 끝은 시킨 칸이 보드에서 본다. 학생이 끝났다고 따로 보고하게 했더니 깜빡한 끝은 알림이 없었다.
 //!
-//! 말은 그 학생이 마지막에 선생님께 한 답 글의 첫머리다. 학생은 페르소나 말투로 「선생님, …했어요」라고 쓰니 그것이 곧
-//! 사람에게 하는 말이다. 완료 보고 요약은 판에 남기는 메모라(「… 완료(/term/walk 200), 남은 것: …」) 답 글을 못 찾을 때만 쓴다.
+//! 말은 그 학생이 마지막에 선생님께 한 답 글의 첫머리다. 막혔는지 다 했는지도 그 글이 말한다.
 
 use std::time::{Duration, Instant};
 
@@ -22,21 +21,6 @@ pub const BODY_MAX: usize = 140;
 /// 사람을 부르는 대기 — 사람이 골라야 하는 것뿐이다(답 기다림·오래 쉼은 부르지 않는다).
 pub fn wait_rings(kind: &str) -> bool {
     matches!(kind, "permission" | "question")
-}
-
-/// 학생의 완료 보고 한 건. `key` 는 보고마다 다르다(보고 시각).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Report {
-    pub key: u64,
-    pub outcome: String,
-    pub summary: String,
-}
-
-impl Report {
-    /// 성공이 아닌 보고 — 막힘·승인 필요·재시작 필요도 판에는 실패로 적힌다(`kasa_socket::cli::done_mark`).
-    pub fn blocked(&self) -> bool {
-        self.outcome != "succeeded"
-    }
 }
 
 /// 한 칸의 지금 사실.
@@ -53,16 +37,15 @@ pub struct Facts {
     pub questions: bool,
     /// 스스로 깨어날 예약이 있다(ScheduleWakeup 등).
     pub continues: bool,
-    /// 지금 칸에 붙은 완료 보고 — 다음 일을 받으면 걷힌다.
-    pub report: Option<Report>,
+    /// 사람이 이 칸에 직접 시킨 마지막 말의 열쇠(`transcript::asked`). 모르면 없다.
+    pub asked: Option<u64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Ring {
-    /// 정말 다 끝남. 보고로 끝났으면 그 보고, `key` 는 알림 겹침을 가르는 열쇠.
-    Finished { key: u64, report: Option<Report> },
-    /// 막힘·승인 필요·재시작 필요·실패 보고 — 그 턴이 끝난 뒤.
-    Blocked { report: Report },
+/// 정말 다 끝남. `key` 는 알림 겹침을 가르는 열쇠, `asked` 는 사람이 시킨 일의 끝이라 사람을 부를 것인지다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ring {
+    pub key: u64,
+    pub asked: bool,
 }
 
 /// 칸 하나의 끝남 판정. 처음 보는 칸·세션이 바뀐 칸은 기준만 잡고 울리지 않는다(켜자마자 지난 끝이 울리지 않게).
@@ -71,13 +54,13 @@ pub struct Finish {
     seen: bool,
     source: Option<String>,
     completion: Option<u64>,
-    report: Option<u64>,
+    /// 끝을 이미 알린 사람의 말. 그 뒤로 새로 시킨 말이 없으면 다시 부르지 않는다.
+    answered: Option<u64>,
     pending: Option<Pending>,
 }
 
 struct Pending {
     key: u64,
-    report: Option<Report>,
     since: Option<Instant>,
 }
 
@@ -97,7 +80,8 @@ impl Finish {
                 seen: true,
                 source: facts.source.clone(),
                 completion: facts.completion,
-                report: facts.report.as_ref().map(|r| r.key),
+                // 일하는 중에 처음 봤으면(앱이 다시 켜짐) 시킨 일이 아직 안 끝났다.
+                answered: facts.asked.filter(|_| facts.idle),
                 pending: None,
             };
             return None;
@@ -105,28 +89,16 @@ impl Finish {
         if facts.source.is_none() {
             return None;
         }
-        if let Some(report) = facts.report.as_ref().filter(|r| Some(r.key) != self.report) {
-            self.report = Some(report.key);
-            self.pending = Some(Pending { key: report.key, report: Some(report.clone()), since: None });
-        }
         if let Some(key) = facts.completion.filter(|key| Some(*key) != self.completion) {
             self.completion = Some(key);
-            // 보고가 붙어 있으면 이 턴 끝은 보고한 그 일의 끝이다 — 보고로 울리거나 이미 울렸다.
-            let reported = facts.report.is_some() || self.pending.as_ref().is_some_and(|p| p.report.is_some());
-            if !reported {
-                self.pending = Some(Pending { key, report: None, since: None });
-            }
+            self.pending = Some(Pending { key, since: None });
         }
         // 일하는 중인데 종료 열쇠가 없다 — 그 끝은 마지막 끝이 아니었다(Stop 훅이 이었거나 다음 턴이 섰다). 조용해진 뒤
         // 옛 열쇠가 다시 보여도 새 끝이 아니다.
-        // 막힘 보고는 오류로도 지우지 않는다 — 사람이 손써야 하는 일이라고 학생이 직접 말했다.
-        let reopened = facts.completion.is_none() && !facts.idle;
-        let blocked = self.pending.as_ref().is_some_and(|p| p.report.as_ref().is_some_and(Report::blocked));
-        if !blocked && (facts.error || reopened && self.pending.as_ref().is_some_and(|p| p.report.is_none())) {
+        if facts.error || facts.completion.is_none() && !facts.idle {
             self.pending = None;
         }
-        // 막힌 학생은 남은 일을 기다리지 않는다 — 턴이 끝나 사람 차례가 된 것으로 충분하다.
-        let settled = facts.idle && (blocked || !facts.busy && !facts.questions && !facts.continues);
+        let settled = facts.idle && !facts.busy && !facts.questions && !facts.continues;
         let pending = self.pending.as_mut()?;
         if !settled {
             pending.since = None;
@@ -135,21 +107,11 @@ impl Finish {
         if now.saturating_duration_since(*pending.since.get_or_insert(now)) < SETTLE {
             return None;
         }
-        let Pending { key, report, .. } = self.pending.take()?;
-        Some(match report {
-            Some(report) if report.blocked() => Ring::Blocked { report },
-            report => Ring::Finished { key, report },
-        })
+        let Pending { key, .. } = self.pending.take()?;
+        let asked = facts.asked.is_some() && facts.asked != self.answered;
+        self.answered = facts.asked;
+        Some(Ring { key, asked })
     }
-}
-
-/// 다른 기기 `/term/panes` 행의 완료 보고. 보고 시각이 없는 옛 원본은 같은 보고를 가를 열쇠가 없어 없는 것으로 본다.
-pub fn row_report(row: &serde_json::Value) -> Option<Report> {
-    Some(Report {
-        key: row.get("done_at_ms")?.as_u64()?,
-        outcome: row.get("done_outcome")?.as_str()?.to_string(),
-        summary: row.get("done_summary").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-    })
 }
 
 /// 다른 기기 행을 판정 사실로. 원본이 실은 `response_end` 가 그 행·세션의 것이고 낡지 않았을 때만 출처를 준다 — 증거가
@@ -174,7 +136,7 @@ pub fn row_facts(row: &serde_json::Value) -> Facts {
         busy: end.background,
         questions: !end.questions.is_empty(),
         continues: end.continues,
-        report: row_report(row),
+        asked: end.asked.and_then(|key| u64::from_str_radix(&key, 16).ok()),
     }
 }
 
@@ -426,27 +388,9 @@ pub fn question(prompt: &str) -> String {
     }
 }
 
-/// 막혔다는 말 — 학생이 그 턴 끝에 선생님께 한 답 글이 먼저다. 못 찾으면 보고에서 무엇 때문에 멈췄는지를 앞에 말한다.
-pub fn blocked(report: &Report, last_words: Option<&str>) -> String {
-    if let Some(said) = last_words.map(spoken).filter(|s| !s.is_empty()) {
-        return said;
-    }
-    let (mark, rest) = kasa_socket::cli::done_mark(&report.outcome, &report.summary);
-    let head = match mark {
-        "막힘" => "막혔어요.",
-        "승인 필요" => "승인이 필요해요.",
-        "재시작 필요" => "다시 시작해 주셔야 해요.",
-        _ => "잘 안 됐어요.",
-    };
-    let rest = spoken(rest);
-    clip(&format!("선생님, {head} {rest}"), BODY_MAX)
-}
-
-/// 다 끝났다는 말 — 학생이 마지막에 선생님께 한 답 글이 먼저, 못 찾으면 보고 요약.
-pub fn finished(report: Option<&Report>, last_words: Option<&str>) -> String {
-    let said = last_words.map(spoken).filter(|s| !s.is_empty());
-    said.or_else(|| report.map(|r| spoken(&r.summary)).filter(|s| !s.is_empty()))
-        .unwrap_or_else(|| "선생님, 다 끝났어요.".to_string())
+/// 다 끝났다는 말 — 학생이 마지막에 선생님께 한 답 글.
+pub fn finished(last_words: Option<&str>) -> String {
+    last_words.map(spoken).filter(|s| !s.is_empty()).unwrap_or_else(|| "선생님, 다 끝났어요.".to_string())
 }
 
 #[cfg(test)]
@@ -457,8 +401,8 @@ mod tests {
         Facts { source: Some("s1".into()), idle: true, completion, ..Default::default() }
     }
 
-    fn report(key: u64, outcome: &str, summary: &str) -> Report {
-        Report { key, outcome: outcome.into(), summary: summary.into() }
+    fn end(key: u64) -> Ring {
+        Ring { key, asked: false }
     }
 
     /// `step` 초 간격으로 사실을 차례로 넣고 울린 것을 모은다.
@@ -474,7 +418,7 @@ mod tests {
     fn a_normal_end_rings_once_after_it_settles_and_the_first_sight_is_silent() {
         assert!(run(&[facts(Some(1)), facts(Some(1)), facts(Some(1))], 10).is_empty(), "켜자마자 본 지난 끝");
         let rang = run(&[facts(None), facts(Some(1)), facts(Some(1)), facts(Some(1))], 3);
-        assert_eq!(rang, vec![Ring::Finished { key: 1, report: None }]);
+        assert_eq!(rang, vec![end(1)]);
         let short = run(&[facts(None), facts(Some(1)), facts(Some(1))], 2);
         assert!(short.is_empty(), "{SETTLE:?} 전에는 울리지 않는다");
     }
@@ -483,11 +427,11 @@ mod tests {
     fn background_work_holds_the_end_and_rings_once_when_it_is_all_over() {
         let busy = Facts { busy: true, ..facts(Some(1)) };
         let rang = run(&[facts(None), busy.clone(), busy.clone(), busy, facts(Some(1)), facts(Some(1)), facts(Some(1))], 3);
-        assert_eq!(rang, vec![Ring::Finished { key: 1, report: None }], "턴만 끝나고 bg 가 돌면 기다렸다가 다 끝난 순간 한 번");
+        assert_eq!(rang, vec![end(1)], "턴만 끝나고 bg 가 돌면 기다렸다가 다 끝난 순간 한 번");
 
         let woken = Facts { idle: false, ..facts(Some(1)) };
         let rang = run(&[facts(None), Facts { busy: true, ..facts(Some(1)) }, woken, facts(Some(2)), facts(Some(2)), facts(Some(2))], 3);
-        assert_eq!(rang, vec![Ring::Finished { key: 2, report: None }], "통보로 깬 다음 턴의 끝 하나만");
+        assert_eq!(rang, vec![end(2)], "통보로 깬 다음 턴의 끝 하나만");
     }
 
     #[test]
@@ -511,51 +455,40 @@ mod tests {
     fn quick_steps_are_bundled_into_the_last_end() {
         let working = |key| Facts { idle: false, ..facts(Some(key)) };
         let rang = run(&[facts(None), facts(Some(1)), working(1), facts(Some(2)), working(2), facts(Some(3)), facts(Some(3)), facts(Some(3)), facts(Some(3))], 2);
-        assert_eq!(rang, vec![Ring::Finished { key: 3, report: None }]);
+        assert_eq!(rang, vec![end(3)]);
     }
 
+    /// 사람을 부르는 것은 사람이 시킨 말 뒤의 첫 끝 하나다. 다른 칸의 쪽지로 선 턴의 끝은 시킨 말이 그대로라 부르지 않는다.
     #[test]
-    fn a_done_report_is_the_end_and_its_turn_end_does_not_ring_again() {
-        let done = report(77, "succeeded", "빌드 끝");
-        let reporting = Facts { idle: false, report: Some(done.clone()), ..facts(None) };
-        let ended = Facts { report: Some(done.clone()), ..facts(Some(5)) };
-        let rang = run(&[facts(None), reporting, ended.clone(), ended.clone(), ended.clone(), ended], 2);
-        assert_eq!(rang, vec![Ring::Finished { key: 77, report: Some(done.clone()) }]);
-
-        // 보고가 걷힌(다음 일을 받은) 뒤의 끝은 새 일이다.
-        let ended = Facts { report: Some(done.clone()), ..facts(Some(5)) };
-        let next_brief = Facts { idle: false, ..facts(Some(5)) };
-        let next = run(&[facts(None), ended.clone(), ended.clone(), ended, next_brief, facts(Some(6)), facts(Some(6)), facts(Some(6))], 3);
-        assert_eq!(next, vec![Ring::Finished { key: 77, report: Some(done) }, Ring::Finished { key: 6, report: None }]);
-    }
-
-    /// 막힘 보고는 그 턴이 끝나야 울린다 — 학생이 사연을 말하는 답 글이 그때 선다. 남은 백그라운드는 기다리지 않고, 한 번만.
-    #[test]
-    fn a_blocked_report_rings_once_when_its_turn_ends() {
-        let stuck = report(9, "failed", "승인 필요: 배포");
-        let reporting = Facts { idle: false, report: Some(stuck.clone()), ..facts(None) };
-        assert!(run(&[facts(None), reporting.clone(), reporting.clone(), reporting.clone(), reporting], 3).is_empty(),
-            "보고하고 아직 말하는 중");
-        let ended = Facts { busy: true, report: Some(stuck.clone()), ..facts(Some(5)) };
-        let reporting = Facts { idle: false, report: Some(stuck.clone()), ..facts(None) };
-        let rang = run(&[facts(None), reporting, ended.clone(), ended.clone(), ended.clone(), ended], 3);
-        assert_eq!(rang, vec![Ring::Blocked { report: stuck }]);
+    fn only_the_first_end_after_a_persons_words_calls_the_person() {
+        let on = |asked, completion| Facts { asked, ..facts(completion) };
+        let working = |asked| Facts { idle: false, ..on(asked, None) };
+        let ends = |seq: &[Facts]| run(seq, 3).iter().map(|r| (r.key, r.asked)).collect::<Vec<_>>();
+        let rang = ends(&[on(None, None), working(Some(7)), on(Some(7), Some(1)), on(Some(7), Some(1)), on(Some(7), Some(1)),
+            working(Some(7)), on(Some(7), Some(2)), on(Some(7), Some(2)), on(Some(7), Some(2)),
+            working(Some(8)), on(Some(8), Some(3)), on(Some(8), Some(3)), on(Some(8), Some(3))]);
+        assert_eq!(rang, [(1, true), (2, false), (3, true)]);
+        let summoned = ends(&[on(None, None), working(None), on(None, Some(1)), on(None, Some(1)), on(None, Some(1))]);
+        assert_eq!(summoned, [(1, false)]);
+        let busy = Facts { busy: true, ..on(Some(7), Some(1)) };
+        let woken = ends(&[on(None, None), working(Some(7)), busy, working(Some(7)), on(Some(7), Some(2)), on(Some(7), Some(2)), on(Some(7), Some(2))]);
+        assert_eq!(woken, [(2, true)], "뒤에서 돌던 일까지 끝난 마지막 끝");
+        let restarted = ends(&[working(Some(7)), on(Some(7), Some(1)), on(Some(7), Some(1)), on(Some(7), Some(1))]);
+        assert_eq!(restarted, [(1, true)], "일하는 중에 앱이 다시 켜졌다");
     }
 
     #[test]
     fn a_remote_row_needs_its_own_fresh_evidence() {
-        let row = |end: serde_json::Value| serde_json::json!({"id": "%3", "done_outcome": "failed", "done_at_ms": 7, "response_end": end});
+        let row = |end: serde_json::Value| serde_json::json!({"id": "%3", "response_end": end});
         let good = row(serde_json::json!({"surface_id": "%3", "session_id": "s", "source": "a", "completion": "0b",
-            "idle": true, "error": false, "background": false, "continues": true}));
+            "idle": true, "error": false, "background": false, "continues": true, "asked": "0c"}));
         let f = row_facts(&good);
-        assert_eq!((f.source.as_deref(), f.completion, f.continues), (Some("s:a"), Some(0x0b), true));
-        assert_eq!(f.report.map(|r| (r.key, r.blocked())), Some((7, true)));
+        assert_eq!((f.source.as_deref(), f.completion, f.continues, f.asked), (Some("s:a"), Some(0x0b), true, Some(0x0c)));
         let other = row(serde_json::json!({"surface_id": "%9", "session_id": "s", "source": "a", "idle": true, "error": false, "background": false}));
         assert!(row_facts(&other).source.is_none());
         let mut stale = good.clone();
         stale["state_fresh"] = false.into();
         assert!(row_facts(&stale).source.is_none());
-        assert!(row_report(&serde_json::json!({"done_outcome": "succeeded"})).is_none(), "보고 시각 없는 옛 원본");
     }
 
     #[test]
@@ -585,20 +518,12 @@ mod tests {
         assert_eq!(spoken("⟦나기⟧ 선생님, 올렸어요."), "선생님, 올렸어요.");
     }
 
-    /// 실제로 받은 모양 — 판 메모 같은 보고 요약이 아니라 학생이 선생님께 한 답 글이 본문이 된다(2026-11-13 「알림이 나한테
-    /// 하는 말처럼 안 와」).
     #[test]
-    fn the_body_is_the_reply_to_the_teacher_not_the_board_memo() {
-        let kasa_nagi = report(1, "succeeded",
-            "맥북·미니 0.2.223 교체·복원·이어가기 완료(/term/walk 200, 방 이름 확인), 옛 0.2.221 백업 정리. 남은 것: 집 PC");
+    fn the_body_is_the_reply_to_the_teacher() {
         let reply = "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요. `/term/walk` 도 200 이 나와요.\n\n            - 옛 0.2.221 백업은 지웠어요\n- 남은 건 집 PC 예요";
-        assert_eq!(finished(Some(&kasa_nagi), Some(reply)), "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요.");
-        let site_report = report(2, "succeeded", "kontext-jp 페이지 5장(home·news·shops·about·detail) 높음 · 부품 3(새 3: hero·card·nav)");
-        let site_reply = "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요. 부품은 세 개 새로 만들었어요.";
-        assert_eq!(finished(Some(&site_report), Some(site_reply)), "네 선생님! kontext-jp 페이지 다섯 장 다 높은 쪽으로 다시 그렸어요.");
-        assert_eq!(finished(Some(&kasa_nagi), None), "맥북·미니 0.2.223 교체·복원·이어가기 완료, 옛 0.2.221 백업 정리.",
-            "답 글을 못 찾을 때만 보고 요약");
-        assert_eq!(finished(None, None), "선생님, 다 끝났어요.");
+        assert_eq!(finished(Some(reply)), "선생님, 맥북이랑 미니를 0.2.223 으로 올리고 학생들 다 이어 놨어요.");
+        assert_eq!(finished(Some("선생님, 프로덕션에 배포해도 될까요? 시험은 다 통과했어요.")), "선생님, 프로덕션에 배포해도 될까요?");
+        assert_eq!(finished(None), "선생님, 다 끝났어요.");
     }
 
     #[test]
@@ -631,13 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn blocked_and_questions_speak_like_the_student() {
-        let approval = report(1, "failed", "승인 필요: 프로덕션 배포 (kubectl apply -f deploy.yaml)");
-        assert_eq!(blocked(&approval, Some("선생님, 프로덕션에 배포해도 될까요? 시험은 다 통과했어요.")),
-            "선생님, 프로덕션에 배포해도 될까요?");
-        assert_eq!(blocked(&approval, None), "선생님, 승인이 필요해요. 프로덕션 배포");
-        assert_eq!(blocked(&report(1, "failed", "막힘: **열쇠**가 없어요"), None), "선생님, 막혔어요. 열쇠가 없어요");
-        assert_eq!(blocked(&report(1, "failed", "테스트 실패"), Some("")), "선생님, 잘 안 됐어요. 테스트 실패");
+    fn questions_speak_like_the_student() {
         assert_eq!(question("어느 쪽으로 할까요?"), "선생님, 어느 쪽으로 할까요?");
         assert_eq!(question("배포 방식을 정해야 해요. 블루그린으로 할까요, 한 번에 바꿀까요?"),
             "선생님, 블루그린으로 할까요, 한 번에 바꿀까요?");

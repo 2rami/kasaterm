@@ -33,17 +33,9 @@ pub(crate) enum Item {
     /// 꺼내진 예약. 지우면 뒤 칸의 번호가 밀려 도구 결과가 엉뚱한 칸에 붙는다.
     Gone,
     /// 턴 끝 한 줄 — 걸린 ms, 끝난 시각(유닉스 초), 그 턴이 끝낸 것인지·배경 일을 남겼는지.
-    Duration(u64, Option<u64>, TurnEnd),
+    Duration(u64, Option<u64>, usize),
     /// 압축 경계.
     Compacted,
-}
-
-/// 턴이 어떻게 끝났나 — 턴이 끝났다고 일이 끝난 것은 아니다. `kasaterm-cli done` 으로 끝을 알렸으면 `done`,
-/// 완료 통보(`<task-notification>`)가 아직 안 온 배경 일(`run_in_background`)이 남았으면 그 수.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct TurnEnd {
-    pub(crate) done: bool,
-    pub(crate) background: usize,
 }
 
 /// 기록에 실린 세션 머리 — classic 화면 맨 위 배너가 쓴다. 처음 본 값을 쥔다.
@@ -73,8 +65,6 @@ pub(crate) struct Conversation {
     pub(crate) codex: bool,
     /// 시작했는데 완료 통보가 아직 없는 배경 일 id(`toolUseResult.backgroundTaskId`).
     background: std::collections::HashSet<String>,
-    /// 이 턴에 `kasaterm-cli done` 을 불렀다.
-    turn_done: bool,
 }
 
 impl Conversation {
@@ -144,9 +134,8 @@ impl Conversation {
                 match ev["subtype"].as_str() {
                     Some("turn_duration") => {
                         if let Some(ms) = ev["durationMs"].as_f64() {
-                            let end = TurnEnd { done: std::mem::take(&mut self.turn_done), background: self.background.len() };
                             let at = ev["timestamp"].as_str().and_then(unix_secs);
-                            self.push(Item::Duration(ms.max(0.0) as u64, at, end));
+                            self.push(Item::Duration(ms.max(0.0) as u64, at, self.background.len()));
                         }
                     }
                     Some("compact_boundary") => {
@@ -254,7 +243,6 @@ impl Conversation {
                     }
                 }
             }
-            "Bash" if input["command"].as_str().is_some_and(|c| c.contains("kasaterm-cli done")) => self.turn_done = true,
             _ => {}
         }
         let item = match name {
@@ -416,7 +404,7 @@ impl Conversation {
             }
             ("event_msg", "task_complete") => {
                 if let Some(ms) = p["duration_ms"].as_u64() {
-                    self.push(Item::Duration(ms, p["completed_at"].as_u64(), TurnEnd::default()));
+                    self.push(Item::Duration(ms, p["completed_at"].as_u64(), 0));
                 }
             }
             ("event_msg", "agent_reasoning") => {
@@ -611,7 +599,7 @@ pub(crate) fn relayed(text: &str) -> Option<(Sender, String)> {
         let (name, _) = kasa_socket::tell::split_sender(name);
         return ok.then(|| (sender(name, "쪽지"), body.trim().to_string()));
     }
-    // 학생의 `done` 을 연 칸에 알리는 줄 — `[완료] 이름(%N) — 요약`(socket.rs `pane_done`).
+    // 학생의 완료 보고를 연 칸에 알리던 줄 — `[완료] 이름(%N) — 요약`. 지금은 안 넣지만 옛 기록에 남아 있다.
     for (mark, via) in [("[완료]", "완료 보고"), ("[실패]", "실패 보고"),
         ("[막힘]", "막힘 보고"), ("[재시작 필요]", "재시작 필요 보고"), ("[승인 필요]", "승인 필요 보고")] {
         let Some(rest) = t.strip_prefix(mark) else { continue };
@@ -638,7 +626,7 @@ pub(crate) fn relayed(text: &str) -> Option<(Sender, String)> {
     assigned_brief(t).map(|body| (sender("카사텀", "맡긴 일"), body))
 }
 
-/// `summon`·제목 붙은 `tell` 이 새 일 끝에 다는 완료 보고 안내(cli `BRIEF_DONE_HINT`)로 끝나는 말 — 사람이
+/// `summon`·제목 붙은 `tell` 이 새 일 끝에 달던 완료 보고 안내로 끝나는 말(옛 기록) — 사람이
 /// 친 말엔 없다. 칸 밖 프로그램(나쵸 서버)은 `KASATERM_CHARACTER` 가 없어 `⟦이름⟧` 없이 맡겨, 그 일이
 /// 사람 말풍선에 담겼다(2026-10-29 「내가 보낸 거 아닌데」). 본문은 뒤에 붙은 안내 문단을 걷은 것.
 fn assigned_brief(text: &str) -> Option<String> {
@@ -1211,14 +1199,9 @@ mod tests {
     /// tell·완료 보고는 사람 말풍선이 아니라 보낸 쪽 이름을 단 말이다.
     #[test]
     fn every_emitted_done_status_retains_its_sender_in_each_harness_and_queue() {
-        for (outcome, note, mark) in [("succeeded", "", "완료"), ("failed", "", "실패"),
-            ("failed", "막힘: ", "막힘"), ("failed", "재시작 필요: ", "재시작 필요"),
-            ("failed", "승인 필요: ", "승인 필요")] {
+        for mark in ["완료", "실패", "막힘", "재시작 필요", "승인 필요"] {
             let body = "검사 완료.\n최종 판단 대기.";
-            let summary = format!("{note}{body}");
-            let (emitted, summary) = kasa_socket::cli::done_mark(outcome, &summary);
-            assert_eq!(emitted, mark);
-            let report = format!("[{emitted}] 시모(%13) — {summary}");
+            let report = format!("[{mark}] 시모(%13) — {body}");
             for event in [
                 serde_json::json!({"type":"user","message":{"content":report}}),
                 serde_json::json!({"type":"queue-operation","operation":"enqueue","content":report}),

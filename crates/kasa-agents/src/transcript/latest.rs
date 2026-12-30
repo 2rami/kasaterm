@@ -49,6 +49,37 @@ pub fn continues(tail: &str) -> bool {
     false
 }
 
+/// 사람이 이 칸에 직접 시킨 마지막 말의 열쇠. 다른 칸이 넣은 말(`⟦이름⟧` 머리)과 하네스가 사람 자리에 넣은 말(완료 통보·
+/// 요약·예약된 말)은 세지 않는다. Claude 는 사람이 넣은 말에만 `origin.kind = "human"` 을 적고, 일하는 중에 넣은 말은
+/// `queued_command` 첨부로 남긴다.
+pub fn asked(tail: &str) -> Option<u64> {
+    tail.lines().rev().find(|line| serde_json::from_str(line).is_ok_and(|v| by_a_person(&v))).map(super::signals::stamp)
+}
+
+fn by_a_person(v: &Value) -> bool {
+    let kind = |v: &Value| v.get("type").and_then(Value::as_str).map(str::to_owned).unwrap_or_default();
+    let human = |v: &Value| v.pointer("/origin/kind").and_then(Value::as_str) == Some("human");
+    let said = match kind(v).as_str() {
+        "user" if human(v) => &v["message"]["content"],
+        "attachment" if kind(&v["attachment"]) == "queued_command" && human(&v["attachment"]) => &v["attachment"]["prompt"],
+        "event_msg" => match kind(&v["payload"]).as_str() {
+            "user_message" => &v["payload"]["message"],
+            "item_completed" if kind(&v["payload"]["item"]) == "UserMessage" => &v["payload"]["item"]["content"],
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let text = match said {
+        Value::String(text) => text.clone(),
+        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+        _ => return false,
+    };
+    // 긴 말은 붙여넣기로 들어가 `<pasted_content …>` 에 싸인다.
+    let text = text.trim_start();
+    let text = text.strip_prefix("<pasted_content").and_then(|rest| rest.split_once('>')).map_or(text, |(_, body)| body.trim_start());
+    !text.starts_with('⟦')
+}
+
 /// 학생이 마지막에 한 말 전문(Claude 의 마지막 글 덩이들, Codex 의 `agent_message`). 판의 `last_reply` 는 120자로
 /// 잘려 첫 문장이 끊기므로 알림은 이것을 쓴다.
 pub fn last_words(tail: &str) -> Option<String> {
@@ -143,6 +174,28 @@ mod tests {
         assert!(!continues(&woke), "깨어난 턴은 예약을 다 쓴 것이다");
         let cron = tool("t3", "CronCreate", serde_json::json!({"cron": "*/5 * * * *"}));
         assert!(continues(&[prompt("5분마다"), cron, result("t3")].join("\n")));
+    }
+
+    #[test]
+    fn only_a_person_typing_into_the_pane_counts_as_asking() {
+        let user = |origin: &str, text: &str| serde_json::json!({"type": "user", "origin": {"kind": origin},
+            "message": {"role": "user", "content": text}}).to_string();
+        let queued = |origin: &str, text: &str| serde_json::json!({"type": "attachment",
+            "attachment": {"type": "queued_command", "origin": {"kind": origin}, "prompt": text}}).to_string();
+        let mine = user("human", "고쳐 줘 ⟦폰⟧");
+        let key = asked(&mine);
+        assert!(key.is_some());
+        for other in [user("human", "⟦나기⟧ 봐 줘"), user("human", "\n<pasted_content id=\"a1\">\n⟦나기⟧ 긴 부탁\n</pasted_content id=\"a1\">"),
+            user("task-notification", "<task-notification>"), prompt("This session is being continued"), queued("human", "⟦나기⟧ 하나 더"),
+            queued("task-notification", "<task-notification>"), said("했어요")] {
+            assert_eq!(asked(&other), None, "{other}");
+            assert_eq!(asked(&[mine.clone(), other.clone()].join("\n")), key, "{other}");
+        }
+        assert_ne!(asked(&[mine, queued("human", "이것도")].join("\n")), key);
+        let codex = |payload: Value| serde_json::json!({"type": "event_msg", "payload": payload}).to_string();
+        assert!(asked(&codex(serde_json::json!({"type": "user_message", "message": "고쳐 줘"}))).is_some());
+        let item = |text: &str| codex(serde_json::json!({"type": "item_completed", "item": {"type": "UserMessage", "content": [{"type": "text", "text": text}]}}));
+        assert!(asked(&item("고쳐 줘")).is_some() && asked(&item("⟦나기⟧ 고쳐 줘")).is_none());
     }
 
     #[test]

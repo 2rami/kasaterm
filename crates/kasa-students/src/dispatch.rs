@@ -1053,15 +1053,6 @@ fn compose_brief(idx: usize, q: &[QueueTask], board: &[PaneActivity]) -> String 
         ));
     }
 
-    // 완료의 정본 보고 — board 가 idle 추정(transcript 휴리스틱) 대신 이 보고를 싣는다.
-    // report_to(tell)와 별개다: tell 은 사람/오케스트레이터에게 가는 통보고, done 은
-    // board 상태를 뒤집는 기록이다. 실패를 프로즈에만 적으면 기계가 못 읽는다.
-    ctx.push(
-        "일을 마치면 마지막에 `kasaterm-cli done succeeded \"<한 줄: 뭘 했고 뭐가 남았나>\"` 를 \
-         실행해라. 실패로 끝났으면 succeeded 대신 failed 로 — 성공이든 실패든 이 보고까지가 작업이다"
-            .to_string(),
-    );
-
     if !ctx.is_empty() {
         out.push_str("\n\n[맥락] ");
         out.push_str(&ctx.join("\n[맥락] "));
@@ -1507,16 +1498,9 @@ mod tests {
 
     #[test]
     fn brief_stays_bare_when_there_is_no_context() {
-        // 혼자 도는 첫 작업 — 붙일 사실이 없으면 원래 지시에 아무 맥락도 얹지 않는다
-        // (잡음 금지). 완료 보고 안내만은 예외로 늘 붙는다(ae4161c): 그건 맥락이 아니라
-        // 작업의 일부라, 형제도 선행도 없는 첫 작업일수록 오히려 빠뜨리면 안 된다.
+        // 혼자 도는 첫 작업 — 붙일 사실이 없으면 원래 지시만 간다(잡음 금지).
         let q = vec![task("t1", "pending", &["a.rs"], &[])];
-        let brief = compose_brief(0, &q, &[]);
-        assert!(brief.starts_with("일"), "원래 지시가 앞에 온다: {brief}");
-        assert!(brief.contains("kasaterm-cli done"), "완료 보고 안내: {brief}");
-        for noise in ["진행", "남이 잡은", "물려받", "tell %"] {
-            assert!(!brief.contains(noise), "붙일 사실이 없는데 {noise} 가 붙었다: {brief}");
-        }
+        assert_eq!(compose_brief(0, &q, &[]), "일");
     }
 
     #[test]

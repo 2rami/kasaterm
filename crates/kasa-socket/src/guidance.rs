@@ -1,4 +1,4 @@
-//! 카사텀 지침 — 칸의 Claude·Codex 는 kasapane 스킬로 받는다. 늘 지킬 규칙(완료 보고·폰·다른 기기 학생)은
+//! 카사텀 지침 — 칸의 Claude·Codex 는 kasapane 스킬로 받는다. 늘 지킬 규칙(마지막 답·폰·다른 기기 학생)은
 //! 스킬 설명에 짧게 두어 늘 실리고, 나머지는 `kasaterm-cli guide <주제>` 로 필요할 때 하나씩 읽는다. 실행 지침에
 //! 붙이면 일과 무관한 글이 대화마다 쌓인다. 정본은 kasapane 스킬 폴더이고, 바이너리에 실어 어느 폴더·기기에서
 //! 불러도 같은 글이 나오고 앱이 칸마다 같은 스킬을 깐다.
@@ -111,14 +111,14 @@ pub fn index(lang: Lang) -> String {
 mod tests {
     use super::*;
 
-    /// 스킬 설명이 늘 실리는 유일한 자리다 — 완료 보고 규칙이 빠지면 폰·맥 알림과 `board --wait` 가 멎고, 카드 명령이
+    /// 스킬 설명이 늘 실리는 유일한 자리다 — 마지막 답 규칙이 빠지면 알림이 인사말로 오고, 카드 명령이
     /// 빠지면 결과물이 경로로만 건너간다(본문을 열어야 보이던 때 자주 빠졌다).
     /// codex 는 설명이 1024 바이트를 넘는 스킬을 싣지 않는다.
     #[test]
     fn the_skill_description_carries_the_standing_rules() {
-        let shared = ["kasaterm-cli done", "⟦폰⟧", "⟦태블릿⟧", "imgopen --block", "mediaopen --block", "PDF", "kasaterm-cli memo", "rename-window %N", "kasaterm-cli summon"];
-        let ko = ["kasaterm-cli tell 이름@기기", "상태 보고·확인·감사에는 답장하지 않고", "받은 일은 직접 한다", "다시 소환하지 않는다", "완료된 직접 소환 칸은 정리", "사용자에게 직접 질문"];
-        let en = ["kasaterm-cli tell name@machine", "never reply to status reports or thanks", "Do your own work", "one level deep", "close finished panes you summoned", "Ask the user directly"];
+        let shared = ["⟦폰⟧", "⟦태블릿⟧", "imgopen --block", "mediaopen --block", "PDF", "kasaterm-cli memo", "rename-window %N", "kasaterm-cli summon"];
+        let ko = ["kasaterm-cli tell 이름@기기", "상태 보고·확인·감사에는 답장하지 않고", "받은 일은 직접 한다", "다시 소환하지 않는다", "완료된 직접 소환 칸은 정리", "사용자에게 직접 질문", "마지막 답의 첫 문장"];
+        let en = ["kasaterm-cli tell name@machine", "never reply to status reports or thanks", "Do your own work", "one level deep", "close finished panes you summoned", "Ask the user directly", "first sentence of your last reply"];
         for (lang, own) in [(Lang::Ko, ko), (Lang::En, en)] {
             let body = skill(lang).0;
             let description = body.lines().find_map(|l| l.strip_prefix("description: ")).unwrap();

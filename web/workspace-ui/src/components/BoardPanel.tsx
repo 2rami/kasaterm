@@ -6,7 +6,7 @@ import { assignSprites } from '@/lib/sprites';
 import { fetchPaneTasks, type PaneTask } from '@/lib/mcp';
 import { isBuildCmd, BUILD_COLOR, BUILD_COLOR_BG, GearIcon, SpinIcon, ForkIcon } from './activity';
 import { PaneToolTimeline } from './PaneToolTimeline';
-import { ArrowRight, Check, Circle, X } from 'lucide-react';
+import { ArrowRight, Check, Circle } from 'lucide-react';
 
 const taskRank = (s: string) => (s === 'in_progress' ? 0 : s === 'completed' ? 2 : 1);
 
@@ -162,20 +162,16 @@ export function BoardPanel({ onPickStudent, onSaved }: { onPickStudent?: (id: st
                   title="대화 저장 — background daemon 으로 보내 터미널이 꺼져도 유지(←← detach)"
                   style={{ flexShrink: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 700, color: 'var(--cth-ink-500)', background: 'transparent', border: '1px solid var(--cth-cream-200)', borderRadius: 6, padding: '2px 7px', cursor: 'pointer' }}
                 >저장</button>
-                {/* 명시적 완료 보고 — idle 추정이 아니라 학생이 직접 선언한 결과.
-                    요약·경과는 툴팁에(칩은 한 눈에 성패만). */}
-                {a.doneOutcome && (
+                {a.finishedAtMs && (
                   <span
-                    title={[a.doneSummary, agoLabel(a.doneAgoSecs)].filter(Boolean).join(' — ')}
+                    title={agoLabel(Math.max(0, Math.round((Date.now() - a.finishedAtMs) / 1000)))}
                     style={{
                       flexShrink: 0, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 800,
-                      color: a.doneOutcome === 'succeeded' ? 'var(--cth-mint-text-bg)' : 'var(--cth-coral-text-bg)',
-                      background: a.doneOutcome === 'succeeded'
-                        ? 'color-mix(in srgb, var(--cth-status-success) 13%, var(--cth-cream-50))'
-                        : 'color-mix(in srgb, var(--cth-coral) 13%, var(--cth-cream-50))',
+                      color: 'var(--cth-mint-text-bg)',
+                      background: 'color-mix(in srgb, var(--cth-status-success) 13%, var(--cth-cream-50))',
                       padding: '2px 7px', borderRadius: 6,
                     }}
-                  >{a.doneOutcome === 'succeeded' ? <><Check size={11} aria-hidden="true" /> 완료 보고</> : <><X size={11} aria-hidden="true" /> 실패 보고</>}</span>
+                  ><Check size={11} aria-hidden="true" /> 끝남</span>
                 )}
                 {building ? (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontFamily: 'var(--cth-font-ui)', fontSize: 10, fontWeight: 700, color: BUILD_COLOR_BG, background: 'color-mix(in srgb, var(--cth-attention) 14%, var(--cth-cream-50))', padding: '2px 7px', borderRadius: 6 }}><GearIcon size={11} />빌드 중</span>

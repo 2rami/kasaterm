@@ -311,11 +311,6 @@ pub struct PtyBackend {
     /// 유래 진짜 세션 cwd 를 덮는다(사용자: bg 세션 파일트리가 pane cwd 고착) —
     /// report_cwd 가 이 집합을 보고 GUI 이벤트를 생략한다.
     view_panes: Arc<Mutex<HashSet<String>>>,
-    /// surface_id → 명시적 완료 보고(`kasaterm-cli done`). transcript 휴리스틱은
-    /// "놀고 있다"만 알지 "맡은 일이 성공/실패로 끝났다"는 모른다 — 학생 자기 보고가
-    /// board 완료 판정의 정본. 소거 규칙은 board 빌더 참조(idle 을 지나 다시 working
-    /// = 새 브리프 → 스테일).
-    done_reports: Arc<Mutex<HashMap<String, crate::agent_state::DoneReport>>>,
 }
 
 /// `claude agents --json` 의 sessionId→status (2s static 캐시). board(PtyBackend.
@@ -470,7 +465,6 @@ impl PtyBackend {
     /// 보였다(10-13 폰 대화 보기에 어제 같은 번호 칸의 codex 대화).
     pub(crate) fn forget_transcript(&self, surface: &str) {
         // 앞 주인의 done 보고도 — 남겨 두면 새 칸이 일하는 동안 보드에 옛 칸의 「완료」가 붙는다.
-        self.done_reports.lock().unwrap().remove(surface);
         if self.bound.lock().unwrap().remove(surface).is_none() {
             return;
         }
@@ -575,7 +569,6 @@ impl PtyBackend {
             ws,
             // 결속 맵은 허브 것을 함께 쓴다 — 판정이 어느 기록을 읽을지 여기서 안다.
             bound: hub.bound.clone(),
-            done_reports: hub.done_reports.clone(),
             hub,
             tell_binding_epochs: Mutex::new(HashMap::new()),
             spawner_write: Mutex::new(()),
@@ -3613,6 +3606,7 @@ impl Backend for PtyBackend {
                 .map(crate::strip_activity_prefix).filter(|s|!s.is_empty()).unwrap_or(&meta.title);
             let window = windows.get(&id).copied();
             let detached = window.is_none();
+            let answered = !meta.last_reply.is_empty();
             let mut row = json!({"address":observed_address,
                 "room_id":rooms.get(&id).cloned().or_else(||window.map(|n|n.to_string())),
                 "room_label":window.and_then(|n|labels.get(n)).cloned().unwrap_or_else(||"Unplaced".into()),
@@ -3624,7 +3618,7 @@ impl Backend for PtyBackend {
             // 기다리는 이유·종류 — 다른 기기의 학생이 「무엇을 기다리나」를 보드만 보고 안다.
             // 거울 줄에는 안 싣는다. 그 줄의 상태는 `unknown` 이고, 거기 종류만 붙으면
             // 읽는 쪽이 이 기계가 그 학생을 관측한 것으로 읽는다 — 정본은 원본 기계 줄이다.
-            match resolved.map(|r| r.state).filter(|_| !mirrored) {
+            match resolved.as_ref().map(|r| r.state.clone()).filter(|_| !mirrored) {
                 Some(crate::agent_state::AgentState::Waiting { kind, reason }) => {
                     row["attention_kind"] = json!(kind.as_str());
                     if !reason.is_empty() { row["waiting_for"] = json!(reason); }
@@ -3640,15 +3634,11 @@ impl Backend for PtyBackend {
                 if !background.is_empty() { row["background"] = json!(background); }
                 if !subagents.is_empty() { row["subagents"] = json!(subagents); }
             }
-            let mut done = self.done_reports.lock().unwrap();
-            if done.get(&id).is_some_and(|report|report.idle_seen && status == "working") { done.remove(&id); }
-            if let Some(report) = done.get_mut(&id) {
-                if status == "idle" { report.idle_seen = true; }
-                row["done_outcome"] = json!(report.outcome);
-                row["done_summary"] = json!(report.summary);
-                row["done_at_ms"] = json!(report.at_ms);
+            // 거둘 때가 됐나는 일을 시킨 칸이 이것과 마지막 답으로 정한다. 갓 떠서 아직 한 답이 없는 칸은 끝난 것이 아니다.
+            if !mirrored {
+                row["finished"] = json!(answered && resolved.as_ref().is_some_and(|r| r.at_rest()));
+                if let Some(at) = resolved.as_ref().and_then(|r| r.finished_at_ms()) { row["finished_at_ms"] = json!(at); }
             }
-            drop(done);
             if let Some(parent) = row["address"]["surface_key"].as_str().and_then(|key| spawners.get(key)).filter(|_| !mirrored) {
                 row["spawned_by"] = json!(parent);
             }
@@ -3674,7 +3664,7 @@ impl Backend for PtyBackend {
         }
         let mut source = kasa_collab::board_service::local_source(panes,complete)?;
         source["source_kind"] = json!("desktop");
-        source["capabilities"] = json!(["live_places","rooms","transcript_summary","bounded_activity","done_reports"]);
+        source["capabilities"] = json!(["live_places","rooms","transcript_summary","bounded_activity","finished"]);
         Ok(source)
     }
 
@@ -3894,27 +3884,7 @@ impl Backend for PtyBackend {
                         since.remove(sid.as_str());
                     }
                 }
-                // 명시적 완료 보고 부착 — idle 을 한 번 지난 보고가 다시 working 이
-                // 되면 새 브리프를 받은 것이므로 소거한다(스테일 방지). 그 전까지는
-                // working 중에도 싣는다: 보고 시점엔 아직 자기 턴이 안 끝났는데
-                // 그때 숨기면 "보고 즉시 표시"라는 명시 보고의 이점이 죽는다.
-                {
-                    let mut reports = self.done_reports.lock().unwrap();
-                    if let Some(rep) = reports.get_mut(sid.as_str()) {
-                        if row.status == "working" && rep.idle_seen {
-                            reports.remove(sid.as_str());
-                        } else {
-                            if row.status != "working" {
-                                rep.idle_seen = true;
-                            }
-                            row.done_outcome = Some(rep.outcome.clone());
-                            row.done_summary =
-                                (!rep.summary.is_empty()).then(|| rep.summary.clone());
-                            row.done_ago_secs = Some(rep.at.elapsed().as_secs());
-                            row.done_at_ms = Some(rep.at_ms);
-                        }
-                    }
-                }
+                row.finished_at_ms = self.hub.resolved(&sid).and_then(|r| r.finished_at_ms());
                 // 이 pane 의 방 collab dir = cwd-slug(+ 방이면 __room_<id>). character
                 // 마커를 여기서 읽어 방별로 분리(사용자: 키리 방에 시오 뜨던 버그).
                 let base_slug = path
@@ -4081,10 +4051,6 @@ impl Backend for PtyBackend {
         // Drop flags for panes that have closed since they were set. 잠금은 여기 한 줄만 —
         // 위 허브 판정(`refresh`)이 try_lock 으로 이 맵을 보므로 길게 쥐면 표식을 놓친다.
         self.attention.lock().unwrap().retain(|sid, _| live.contains(sid.as_str()));
-        self.done_reports
-            .lock()
-            .unwrap()
-            .retain(|sid, _| live.contains(sid.as_str()));
         // 훅 상태도 같이 — pane 이 닫히면 `end` 훅은 영영 안 온다. 안 걷으면 죽은
         // 자리의 작업이 계속 도는 것처럼 남는다.
         self.hook_activity
@@ -4336,27 +4302,6 @@ impl Backend for PtyBackend {
             "create" => vault::create_vault().map(|fingerprint| serde_json::json!({"fingerprint": fingerprint})).map_err(anyhow::Error::msg),
             other => anyhow::bail!("login_vault.{other} 은 없다"),
         }
-    }
-
-    fn pane_done(&self, surface_id: &str, outcome: &str, summary: &str) -> Result<()> {
-        // 보고만 기록 — 표시는 board 빌더가, 데스크톱 알림은 어차피 그 턴 끝의
-        // Stop 훅(notify)이 한다. notify 가 attention 처럼 이 맵을 지우면 안 된다:
-        // done 직후 같은 턴 끝에 notify 가 와서 보고가 보이기도 전에 죽는다.
-        self.done_reports.lock().unwrap().insert(
-            surface_id.to_string(),
-            crate::agent_state::DoneReport {
-                outcome: outcome.to_string(),
-                summary: summary.to_string(),
-                at: std::time::Instant::now(),
-                at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64).unwrap_or_default(),
-                idle_seen: false,
-            },
-        );
-        kasa_collab::board_service::poke();
-        // A completion is an observation, not a new prompt in the pane
-        // that happened to create this one. Coordinators read or wait on the board.
-        Ok(())
     }
 
     fn agent_status(

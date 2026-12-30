@@ -302,12 +302,7 @@ fn term_panes_rows(backend: &dyn Backend) -> Vec<serde_json::Value> {
                 // 오류로 멈춘 턴의 실제 문구 — `status` 는 `idle` 로 오므로 폰·다른 기기는 이 칸으로 멈춤을 가른다.
                 "error": b.and_then(|p| p.error.clone()),
                 "idle_secs": b.and_then(|p| p.idle_secs),
-                // 완료 보고(`kasaterm-cli done`) — 끝의 가장 확실한 신호다. 보고 시각은 다른 기기가 같은 보고를
-                // 두 번 울리지 않게 가르는 열쇠다(`kasa_agents::ring`).
-                "done_outcome": b.and_then(|p| p.done_outcome.clone()),
-                "done_summary": b.and_then(|p| p.done_summary.clone()),
-                "done_ago_secs": b.and_then(|p| p.done_ago_secs),
-                "done_at_ms": b.and_then(|p| p.done_at_ms),
+                "finished_at_ms": b.and_then(|p| p.finished_at_ms),
                 // 도는 지 몇 초 — 폰 목록 줄이 데스크톱 사이드바 줄처럼 띠 끝에 시간을 단다.
                 "busy_secs": b.and_then(|p| p.busy_secs),
                 // 무엇을 하는 중인가 — 폰이 「작업 중」 대신 정확한 말을 쓴다(2026-09-08 지시

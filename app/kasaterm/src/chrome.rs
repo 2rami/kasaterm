@@ -287,7 +287,7 @@ mod quick_instruction_tests {
 pub(crate) const ROOM_FIELD: &str = "room-rename";
 
 pub(crate) enum BellEntry<'a> {
-    Report(u64),
+    Finished(u64),
     Choice(Option<&'a str>),
     PushOnly,
 }
@@ -593,7 +593,7 @@ impl App {
         let is_active_pane = self.notification_surface_is_visible(id);
         let background_window = self.window_of_pane(id).filter(|wi| *wi != self.active_window);
         match ev {
-            Transition::Finished { key, report } => {
+            Transition::Finished { key, asked } => {
                 self.notify_flash.insert(id.to_string(), now);
                 self.wake_blink(id);
                 self.turn_done_panes.insert(id.to_string());
@@ -601,32 +601,19 @@ impl App {
                 if let Some(wi) = background_window {
                     self.window_alert.insert(wi);
                 }
-                // 본문은 그 학생이 선생님께 하는 말이다 — 마지막 답 글의 첫머리, 못 찾으면 보고 요약. 상태 낱말(「응답
+                // 본문은 그 학생이 선생님께 하는 말이다 — 마지막 답 글의 첫머리. 상태 낱말(「응답
                 // 완료」)을 제목에 박으면 대화 알림이 제목 자리에 보낸 사람 이름을 그려 그 낱말이 사라졌고, 이름과 상태만
                 // 오는 알림은 열어 봐야 알았다(2026-09-21 「캐릭터랑 세션 이름만 오던데」).
                 if !(self.window_focused && is_active_pane) {
                     self.mark_notification_unread(id, NoticeStatus::Done);
                 }
-                // 턴 끝만으로는 알리지 않는다 — 끝남 알림은 세션이 `kasaterm-cli done` 으로 직접 보낸 보고뿐이다
-                // (2026-11-13 「진짜 완료알림이나 진짜 내가 선택해야하는거만」). 칸의 반짝임·읽지 않음은 그대로다.
-                if let Some(report) = report.as_ref() {
-                    let body = kasa_agents::ring::finished(Some(report), self.pane_last_words(id).as_deref());
+                // 사람이 시킨 일의 끝만 알린다. 다른 칸이 시킨 일의 끝은 시킨 칸이 보드에서 보고, 여기는 칸의 반짝임·읽지
+                // 않음만 세운다.
+                if asked {
+                    let body = kasa_agents::ring::finished(self.pane_last_words(id).as_deref());
                     let dedup = format!("done:{id}:{key:016x}");
-                    self.ring_phone(id, &heading, character.as_deref(), &body, "done", format!("done-/{id}"), &dedup, BellEntry::Report(report.key));
+                    self.ring_phone(id, &heading, character.as_deref(), &body, "done", format!("done-/{id}"), &dedup, BellEntry::Finished(key));
                 }
-            }
-            Transition::Blocked { report } => {
-                self.notify_flash.remove(id);
-                self.wake_blink(id);
-                if let Some(wi) = background_window {
-                    self.window_alert.insert(wi);
-                }
-                if !(self.window_focused && is_active_pane) {
-                    self.mark_notification_unread(id, NoticeStatus::Waiting);
-                }
-                let body = kasa_agents::ring::blocked(&report, self.pane_last_words(id).as_deref());
-                let dedup = format!("blocked:{id}:{}", report.key);
-                self.ring_phone(id, &heading, character.as_deref(), &body, "waiting:blocked", format!("blocked-/{id}"), &dedup, BellEntry::Report(report.key));
             }
             // 60초 방치는 알릴 일이 아니다 — 학생이 답을 마치고 서 있는 것뿐이고, 그건 완료 알림과
             // 입력창 위 손 흔들기가 이미 말했다. 여기서 토스트·알림·읽지 않음을 세우면 승인처럼
@@ -766,7 +753,7 @@ impl App {
                 && self.info.machines_col.machines.iter().any(|m| m.online && &m.label == label))
     }
 
-    /// 원격 칸 하나의 끝남·막힘을 원본의 `Finished`·`Blocked` 과 같은 모양으로 옮긴다. 그 칸을 비추는 거울이 있으면
+    /// 원격 칸 하나의 끝남을 원본의 `Finished` 와 같은 모양으로 옮긴다. 그 칸을 비추는 거울이 있으면
     /// 거울 칸이 원본처럼 반짝이고 읽지 않음이 되며, 없으면 원격 목록의 읽지 않음으로 남는다.
     fn apply_remote_turn_done(&mut self, key: &str, event: crate::agent_transitions::Transition) {
         use crate::agent_transitions::Transition;
@@ -777,21 +764,8 @@ impl App {
         if std::env::var_os("KASATERM_STATE_LOG").is_some() {
             eprintln!("[state] remote {key} {event:?}");
         }
-        let said = Some(seat.detail.as_str()).filter(|s| !s.trim().is_empty());
-        // 보고 없는 턴 끝은 칸만 반짝이고 알리지 않는다 — 이 기기 칸과 같은 규칙(`apply_transition_event`).
-        let alert = match &event {
-            Transition::Finished { key: done, report } => report.as_ref()
-                .map(|r| (kasa_agents::ring::finished(Some(r), said), format!("done:{key}:{done:016x}"))),
-            Transition::Blocked { report } => Some((kasa_agents::ring::blocked(report, said), format!("blocked:{key}:{}", report.key))),
-            _ => return,
-        };
-        let report_key = match &event {
-            Transition::Finished { report, .. } => report.as_ref().map(|report| report.key),
-            Transition::Blocked { report } => Some(report.key),
-            _ => None,
-        };
-        let was_read = report_key.is_some() && seat.notice_report == report_key && seat.notice.is_some_and(|(_, read)| read);
-        let status = if matches!(&event, Transition::Blocked { .. }) { NoticeStatus::Waiting } else { NoticeStatus::Done };
+        let Transition::Finished { key: done, asked } = event else { return };
+        let was_read = seat.notice_report == Some(done) && seat.notice.is_some_and(|(_, read)| read);
         let now = std::time::Instant::now();
         let mirrors = self.remote_mirrors(&seat);
         let mut looking = false;
@@ -805,7 +779,7 @@ impl App {
             if self.window_focused && self.notification_surface_is_visible(id) {
                 looking = true;
             } else if !was_read {
-                self.mark_notification_unread(id, status);
+                self.mark_notification_unread(id, NoticeStatus::Done);
             }
         }
         let col = &mut self.info.machines_col;
@@ -816,13 +790,16 @@ impl App {
             col.remote_unread.remove(key);
         }
         self.chrome_dirty = true;
-        let Some((body, dedupe)) = alert.filter(|_| !looking && !was_read && !seat.notifications_owned) else { return };
+        // 사람이 시킨 일의 끝만 알린다 — 이 기기 칸과 같은 규칙(`apply_transition_event`).
+        if !asked || looking || was_read || seat.notifications_owned {
+            return;
+        }
         let who = if seat.name.is_empty() { "pane" } else { seat.name.as_str() };
         notify_desktop(
             &format!("{} ({})", kasa_agents::ring::title(who, &seat.session), seat.label),
-            &body,
+            &kasa_agents::ring::finished(Some(seat.detail.as_str())),
             (!seat.name.is_empty()).then_some(seat.name.as_str()),
-            Some(&dedupe),
+            Some(&format!("done:{key}:{done:016x}")),
             mirrors.first().map(|id| (id.as_str(), None)),
         );
     }
@@ -1027,7 +1004,7 @@ impl App {
         }
         let mut collapse = collapse;
         let (event, request_id) = match bell {
-            BellEntry::Report(report) => (Some(format!("report:{report}")), None),
+            BellEntry::Finished(key) => (Some(format!("report:{key}")), None),
             BellEntry::Choice(call) => {
                 let event = call.map(|id| format!("question:{id}")).unwrap_or_else(|| {
                     format!("{kind}:{}", kasa_socket::tell::now_ms())

@@ -1,20 +1,18 @@
 //! Quiet output and tab switches are not proof of completion. Notification history
 //! therefore belongs to each PTY/session and requires a stable, normal end record.
-//! 끝남·막힘을 언제 울릴지는 폰 푸시와 같은 판정(`kasa_agents::ring`)이다.
+//! 끝남을 언제 울릴지는 폰 푸시와 같은 판정(`kasa_agents::ring`)이다.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use kasa_agents::ring::{self, Finish, Report, Ring};
+use kasa_agents::ring::{self, Finish};
 
 use crate::agent_state::{AgentState, ENTER_BRIDGE, Resolved, WaitKind};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Transition {
-    /// 정말 다 끝남 — 정상 종료나 완료 보고가 백그라운드 작업·스스로 깨어날 예약 없이 그대로 있다.
-    Finished { key: u64, report: Option<Report> },
-    /// 막힘·승인 필요·재시작 필요·실패 보고.
-    Blocked { report: Report },
+    /// 정말 다 끝남 — 정상 종료가 백그라운드 작업·스스로 깨어날 예약 없이 그대로 있다. `asked` 면 사람이 시킨 일의 끝이다.
+    Finished { key: u64, asked: bool },
     /// 사람 차례가 됐다, 또는 기다리는 이유의 종류가 바뀌었다.
     Waiting { kind: WaitKind, reason: String, key: Option<String> },
     /// 하네스가 오류로 멈췄다(라벨이 바뀌면 다시 한 번).
@@ -100,7 +98,7 @@ fn finish_facts(r: &Resolved) -> ring::Facts {
         busy: r.bg_active,
         questions: !r.questions.is_empty(),
         continues: r.continues,
-        report: r.report.clone(),
+        asked: r.asked,
     }
 }
 
@@ -156,10 +154,8 @@ impl Observer {
                 }
             }
             let mut finish = old.map(|old| old.finish).unwrap_or_default();
-            match finish.update(&finish_facts(next), now) {
-                Some(Ring::Finished { key, report }) => out.push(Transition::Finished { key, report }),
-                Some(Ring::Blocked { report }) => out.push(Transition::Blocked { report }),
-                None => {}
+            if let Some(ring::Ring { key, asked }) = finish.update(&finish_facts(next), now) {
+                out.push(Transition::Finished { key, asked });
             }
             self.panes.insert(id.clone(), Seen { source: next.source.clone(), state: next.state.clone(),
                 alive: next.reason != SHELL, guessed, finish, questions: next.questions.iter().map(|q| q.id.clone()).collect() });
@@ -181,7 +177,7 @@ pub(crate) fn remote_fact(row: &serde_json::Value, now: Instant) -> Resolved {
     let Some(end) = end else {
         return Resolved { done_until_ms: None, state: AgentState::Unknown, source: None, completion: None, questions: Vec::new(),
             reason: "remote", bg_active: false, behind: None, has_error: false, intent: String::new(), since: now,
-            continues: false, report: None };
+            continues: false, asked: None };
     };
     Resolved {
         done_until_ms: end.done_until_ms,
@@ -198,7 +194,7 @@ pub(crate) fn remote_fact(row: &serde_json::Value, now: Instant) -> Resolved {
         intent: String::new(),
         since: now,
         continues: end.continues,
-        report: ring::row_report(row),
+        asked: end.asked.and_then(|key| u64::from_str_radix(&key, 16).ok()),
     }
 }
 
@@ -241,7 +237,7 @@ impl RemoteObserver {
         due
     }
 
-    /// 다른 기기의 새 표본이 이 칸의 종료를 대신 확인하지 않게 표본 열쇠도 함께 받는다. 끝남·막힘만 돌려준다.
+    /// 다른 기기의 새 표본이 이 칸의 종료를 대신 확인하지 않게 표본 열쇠도 함께 받는다. 끝남만 돌려준다.
     pub(crate) fn update<'a>(
         &mut self,
         generation: u64,
@@ -261,7 +257,7 @@ impl RemoteObserver {
         if self.inner.settled_deadline().is_none_or(|at| at > now) { self.wake = None; }
         events.into_iter()
             .flat_map(|(key, events)| events.into_iter()
-                .filter(|event| matches!(event, Transition::Finished { .. } | Transition::Blocked { .. }))
+                .filter(|event| matches!(event, Transition::Finished { .. }))
                 .map(move |event| (key.clone(), event)))
             .collect()
     }
@@ -332,7 +328,7 @@ mod tests {
     fn fact(state: AgentState, completion: Option<u64>) -> Resolved {
         Resolved { done_until_ms: None, state, source: Some("session-a".into()), completion, questions: Vec::new(),
             reason: "fixture", bg_active: false, behind: None, has_error: false, intent: String::new(), since: std::time::Instant::now(),
-            continues: false, report: None }
+            continues: false, asked: None }
     }
 
     fn step(observer: &mut Observer, value: Resolved) -> Vec<Transition> {
@@ -421,7 +417,7 @@ mod tests {
     }
 
     fn done(key: u64) -> Transition {
-        Transition::Finished { key, report: None }
+        Transition::Finished { key, asked: false }
     }
 
     /// 오류 난 끝은 끝남이 아니다. 백그라운드 작업·답 안 한 질문·스스로 깨어날 예약이 남은 끝은 그것이 걷힐 때까지 기다렸다가
@@ -445,27 +441,14 @@ mod tests {
     }
 
     #[test]
-    fn a_done_report_rings_once_and_a_blocked_report_when_its_turn_ends() {
-        let report = |outcome: &str| Report { key: 42, outcome: outcome.into(), summary: "요약".into() };
+    fn an_end_says_whether_a_person_asked_for_it() {
         let mut observer = Observer::default();
-        step(&mut observer, fact(AgentState::Working, None));
-        let mut reporting = fact(AgentState::Working, None);
-        reporting.report = Some(report("succeeded"));
-        assert!(step(&mut observer, reporting).is_empty(), "보고는 턴이 끝나야 울린다");
-        let mut ended = fact(AgentState::Idle, Some(1));
-        ended.report = Some(report("succeeded"));
-        assert_eq!(step(&mut observer, ended.clone()), [Transition::Finished { key: 42, report: Some(report("succeeded")) }]);
-        assert!(step(&mut observer, ended).is_empty());
-
-        // 막힘 보고는 그 턴이 끝나야 — 학생이 사연을 말하는 답 글이 그때 선다.
-        let mut observer = Observer::default();
-        step(&mut observer, fact(AgentState::Working, None));
-        let mut stuck = fact(AgentState::Working, None);
-        stuck.report = Some(report("failed"));
-        assert!(step(&mut observer, stuck.clone()).is_empty());
-        stuck.state = AgentState::Idle;
-        stuck.completion = Some(2);
-        assert_eq!(step(&mut observer, stuck), [Transition::Blocked { report: report("failed") }]);
+        let asked = |state, completion| Resolved { asked: Some(7), ..fact(state, completion) };
+        step(&mut observer, fact(AgentState::Idle, None));
+        step(&mut observer, asked(AgentState::Working, None));
+        assert_eq!(step(&mut observer, asked(AgentState::Idle, Some(1))), [Transition::Finished { key: 1, asked: true }]);
+        step(&mut observer, asked(AgentState::Working, None));
+        assert_eq!(step(&mut observer, asked(AgentState::Idle, Some(2))), [done(2)], "다른 칸의 쪽지로 선 턴");
     }
 
     #[test]
@@ -517,24 +500,6 @@ mod tests {
                 .into_iter().filter_map(|(_, event)| match event { Transition::Finished { key, .. } => Some(key), _ => None }));
         }
         out
-    }
-
-    #[test]
-    fn a_remote_blocked_report_rings_by_its_report_time() {
-        let (mut observer, mut generation, mut at) = (RemoteObserver::default(), 0, Instant::now());
-        sample(&mut observer, &mut generation, &mut at, &remote(false, None, "s1"));
-        let mut stuck = remote(true, Some("0c"), "s1");
-        stuck["done_outcome"] = "failed".into();
-        stuck["done_summary"] = "막힘: 열쇠".into();
-        stuck["done_at_ms"] = 1_700_000_000_000u64.into();
-        let mut rang = Vec::new();
-        for _ in 0..2 {
-            generation += 1;
-            at += ring::SETTLE + Duration::from_millis(100);
-            rang.extend(observer.update(generation, [("mini\u{1f}key".to_string(), generation.to_string(), &stuck)], at));
-        }
-        assert!(matches!(rang.as_slice(), [(_, Transition::Blocked { report })] if report.key == 1_700_000_000_000));
-        assert!(sample(&mut observer, &mut generation, &mut at, &stuck).is_empty());
     }
 
     #[test]

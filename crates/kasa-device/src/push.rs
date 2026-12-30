@@ -597,7 +597,7 @@ pub fn page_shown_blocking(character: &str, pane: &str, url: &str) {
     send_blocking(&alert);
 }
 
-/// 다른 기계 칸 하나 — 끝남·막힘은 [`call::Finish`], 대기는 사람이 골라야 하는 대기로 들어선 순간.
+/// 다른 기계 칸 하나 — 끝남은 [`call::Finish`], 대기는 사람이 골라야 하는 대기로 들어선 순간.
 #[derive(Default)]
 struct RowWatch {
     finish: call::Finish,
@@ -657,15 +657,9 @@ impl RemoteRows {
                 out.push(alert(body, &format!("waiting:{kind}"), format!("wait-{key}")));
             }
             let said = row.get("last_reply").and_then(Value::as_str);
-            match watch.finish.update(&call::row_facts(&row), now) {
-                // 보고 없는 턴 끝은 알리지 않는다 — 끝남 알림은 세션이 `kasaterm-cli done` 으로 보낸 것뿐이다.
-                Some(call::Ring::Finished { report: Some(report), .. }) => {
-                    out.push(alert(call::finished(Some(&report), said), "done", format!("done-{key}")));
-                }
-                Some(call::Ring::Blocked { report }) => {
-                    out.push(alert(call::blocked(&report, said), "waiting:blocked", format!("blocked-{key}")));
-                }
-                Some(call::Ring::Finished { report: None, .. }) | None => {}
+            // 사람이 시킨 일의 끝만 부른다 — 다른 칸이 시킨 일은 시킨 칸이 보드에서 본다.
+            if watch.finish.update(&call::row_facts(&row), now).is_some_and(|ring| ring.asked) {
+                out.push(alert(call::finished(said), "done", format!("done-{key}")));
             }
         }
         self.seen.retain(|key, _| alive.contains(key));
@@ -761,33 +755,19 @@ mod tests {
         assert!(feed(&mut rows, row("idle", Some(("0a", true))), at(12)).is_empty());
         assert!(feed(&mut rows, row("idle", Some(("0a", true))), at(30)).is_empty(), "bg 가 도는 동안은 끝이 아니다");
         assert!(feed(&mut rows, row("idle", Some(("0a", false))), at(34)).is_empty());
-        assert!(feed(&mut rows, row("idle", Some(("0a", false))), at(40)).is_empty(), "보고 없는 턴 끝은 알리지 않는다");
+        assert!(feed(&mut rows, row("idle", Some(("0a", false))), at(40)).is_empty(), "사람이 시키지 않은 일의 끝은 부르지 않는다");
 
-        // 끝남은 세션이 보낸 완료 보고뿐이다.
-        let mut reported = row("idle", Some(("0c", false)));
-        reported["done_outcome"] = "succeeded".into();
-        reported["done_summary"] = "배포까지 끝냈어요".into();
-        reported["done_at_ms"] = 98.into();
-        assert!(feed(&mut rows, reported.clone(), at(44)).is_empty());
-        let done = feed(&mut rows, reported.clone(), at(50));
-        assert_eq!(done.len(), 1);
-        assert_eq!(done[0].kind, "done");
-        assert!(done[0].body.contains("배포까지 끝냈어요"), "{}", done[0].body);
-        assert!(feed(&mut rows, reported, at(56)).is_empty());
-
-        // 막힘은 그 턴이 끝난 뒤 학생의 답 글로 — 행의 `last_reply` 가 없으면 보고에서.
-        let mut stuck = row("idle", Some(("0b", false)));
-        stuck["done_outcome"] = "failed".into();
-        stuck["done_summary"] = "승인 필요: 배포".into();
-        stuck["done_at_ms"] = 99.into();
-        assert!(feed(&mut rows, stuck.clone(), at(54)).is_empty());
-        let blocked = feed(&mut rows, stuck.clone(), at(60));
-        assert_eq!((blocked[0].kind.as_str(), blocked[0].body.as_str()), ("waiting:blocked", "선생님, 승인이 필요해요. 배포"));
-        stuck["done_at_ms"] = 100.into();
-        stuck["last_reply"] = "선생님, 배포해도 될까요? 시험은 다 통과했어요.".into();
-        assert!(feed(&mut rows, stuck.clone(), at(64)).is_empty());
-        let asked = feed(&mut rows, stuck, at(70));
-        assert_eq!(asked[0].body, "선생님, 배포해도 될까요?");
+        let mine = |status: &str, completion| {
+            let mut row = row(status, Some((completion, false)));
+            row["response_end"]["asked"] = "07".into();
+            row["last_reply"] = "선생님, 배포까지 끝냈어요. 시험은 다 통과했어요.".into();
+            row
+        };
+        assert!(feed(&mut rows, mine("working", ""), at(44)).is_empty());
+        assert!(feed(&mut rows, mine("idle", "0c"), at(48)).is_empty());
+        let done = feed(&mut rows, mine("idle", "0c"), at(54));
+        assert_eq!((done[0].kind.as_str(), done[0].body.as_str()), ("done", "선생님, 배포까지 끝냈어요."));
+        assert!(feed(&mut rows, mine("idle", "0c"), at(60)).is_empty());
     }
 
     #[test]

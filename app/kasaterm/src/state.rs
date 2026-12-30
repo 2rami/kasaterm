@@ -795,6 +795,8 @@ pub(crate) struct TurnObservation {
     pub(crate) behind: Option<crate::agent_state::Behind>,
     /// 마지막 턴이 스스로 깨어날 예약을 걸고 끝났나(`transcript::continues`).
     pub(crate) continues: bool,
+    /// 사람이 이 칸에 직접 시킨 마지막 말의 열쇠(`transcript::asked`).
+    pub(crate) asked: Option<u64>,
 }
 
 /// 훅이 알린 턴 경계 — UserPromptSubmit 이 열고 Stop 이 닫는다. 기록보다 먼저 온다(ms)

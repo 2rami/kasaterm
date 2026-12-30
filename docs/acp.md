@@ -79,8 +79,8 @@ claude·codex 는 ACP 를 직접 말하지 않아 어댑터를 띄운다. 설치
    runner 칸은 일이 없을 때도 치운다.
 
 `cargo run -p kasa-students --example dispatch_acp_e2e -- codex|claude` 가 이 사슬을 진짜 어댑터로 끝까지 돌린다
-(먼저 `cargo build -p kasa-acp --bin kasa-acp`). 학생은 칸 환경에서 `kasaterm-cli done` 으로도 보고하지만,
-디스패처는 그것을 기다리지 않는다.
+(먼저 `cargo build -p kasa-acp --bin kasa-acp`). 끝은 상태 파일의
+`idle` 로만 본다.
 
 ## 제약 — Claude 구독 로그인
 

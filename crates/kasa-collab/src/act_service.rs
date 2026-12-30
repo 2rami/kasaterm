@@ -108,16 +108,17 @@ fn close(backend: &dyn Backend, surface: &str, force: bool, checked_address: Opt
         return Ok(json!({"closed": false, "dirty": dirty, "cwd": cwd}));
     }
     if let Some(address) = checked_address {
-        // A report can arrive before the worker has finished its turn and
-        // notified the user. Check current source state, not a cached board.
+        // Check current source state, not a cached board.
         let source = backend.collab_board_source()?;
         let row = source["panes"].as_array().into_iter().flatten()
             .find(|row| row["address"] == *address && row["place_state"] == "visible")
             .context("worker is no longer visible at this exact address")?;
-        ensure!(row["status"] == "idle" && row["done_outcome"] == "succeeded"
+        // 다 끝내고 1분쯤 쉬면 상태가 「방치 대기」로 바뀐다 — 사람을 부르는 기다림이 아니다.
+        let resting = row["status"] == "idle" || row["status"] == "waiting" && row["attention_kind"] == "idle";
+        ensure!(resting && row["finished"] == true
             && field(row, "error").is_none()
             && ["background", "subagents"].iter().all(|key| row[*key].as_array().is_none_or(Vec::is_empty)),
-            "worker has not successfully finished its turn or still has work; leave it open");
+            "worker has not finished its turn or still has work; leave it open");
         // The GUI revalidates the full identity and decides whether this last
         // tab also empties its room. Do not fall back to the legacy hide path.
         let result = backend.close_checked(&json!({"kind": "tab", "addresses": [address]}))?;
@@ -282,7 +283,7 @@ mod tests {
     #[test]
     fn checked_cleanup_uses_the_exact_address_and_requires_confirmed_close() {
         let address = json!({"machine_id":"fixture","surface_id":"%1","surface_key":"key","instance_id":"instance","session_id":"session"});
-        let row = json!({"address": address, "place_state": "visible", "status": "idle", "done_outcome": "succeeded"});
+        let row = json!({"address": address, "place_state": "visible", "status": "idle", "finished": true});
         for success in [true, false] {
             let backend = CheckedCloseBackend {
                 calls: Mutex::new(Vec::new()),
@@ -296,13 +297,18 @@ mod tests {
             }
             assert_eq!(*backend.calls.lock().unwrap(), vec![json!({"kind":"tab","addresses":[address.clone()]})]);
         }
-        // In-progress, unanswered, failed, detached and background cases
+        let mut idled = row.clone();
+        idled["status"] = json!("waiting");
+        idled["attention_kind"] = json!("idle");
+        let backend = CheckedCloseBackend { calls: Mutex::new(Vec::new()), result: json!({"closed": true}), row: idled };
+        assert!(close(&backend, "%1", false, Some(&address)).is_ok());
+        // In-progress, unanswered, unfinished, detached and background cases
         // cannot reach the destructive close path, even with an exact ID.
         for (key, value) in [
             ("status", json!("working")),
             ("status", json!("waiting")),
-            ("done_outcome", json!("failed")),
-            ("done_outcome", Value::Null),
+            ("finished", json!(false)),
+            ("finished", Value::Null),
             ("place_state", json!("detached")),
             ("error", json!("limit reached")),
             ("background", json!(["job"])),

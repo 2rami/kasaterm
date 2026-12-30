@@ -28,7 +28,7 @@ impl TurnSignal {
     }
 }
 
-fn stamp(line: &str) -> u64 {
+pub(super) fn stamp(line: &str) -> u64 {
     // This is an in-process notification identity, never an authentication digest.
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     line.hash(&mut hash);

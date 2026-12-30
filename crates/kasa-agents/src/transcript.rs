@@ -16,7 +16,7 @@ use kasa_socket::backend::{ActivityEvent, ConversationTurn, PaneActivity};
 mod signals;
 pub use signals::{turn_signal_from_tail, PendingQuestion, Questions, TurnSignal};
 mod latest;
-pub use latest::{continues, last_words, pending_tool};
+pub use latest::{asked, continues, last_words, pending_tool};
 
 /// transcript에서 뽑은 한 번의 도구 사용.
 #[derive(Clone, Debug)]
@@ -640,11 +640,7 @@ fn codex_snapshot(surface_id: &str, tail: &str, idle: bool) -> PaneActivity {
         rate_window_minutes: rollout.rate_window_minutes,
         rate_resets_at: rollout.rate_resets_at,
         plan_type: rollout.plan_type,
-        // 완료 보고는 transcript 소관이 아니다 — collab_board(done_reports)가 채운다.
-        done_outcome: None,
-        done_summary: None,
-        done_ago_secs: None,
-        done_at_ms: None,
+        finished_at_ms: None,
         detached: false,
         machine: None,
         title_pinned: false,
@@ -835,10 +831,7 @@ fn agy_snapshot(surface_id: &str, tail: &str, idle: bool) -> PaneActivity {
         rate_window_minutes: None,
         rate_resets_at: None,
         plan_type: None,
-        done_outcome: None,
-        done_summary: None,
-        done_ago_secs: None,
-        done_at_ms: None,
+        finished_at_ms: None,
         detached: false,
         machine: None,
         title_pinned: false,
@@ -1173,11 +1166,7 @@ pub fn snapshot_from_tail(surface_id: &str, tail: &str, idle: bool) -> PaneActiv
         rate_window_minutes: None,
         rate_resets_at: None,
         plan_type: None,
-        // 완료 보고는 transcript 소관이 아니다 — collab_board(done_reports)가 채운다.
-        done_outcome: None,
-        done_summary: None,
-        done_ago_secs: None,
-        done_at_ms: None,
+        finished_at_ms: None,
         detached: false,
         machine: None,
         title_pinned: false,

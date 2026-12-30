@@ -300,7 +300,8 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "collab.transcript" => collab_transcript(backend, id, &req.params),
         "collab.activity" => collab_activity(backend, id, &req.params),
         "surface.attention" => surface_attention(backend, id, &req.params),
-        "surface.done" => surface_done(backend, id, &req.params),
+        // 끝은 앱이 스스로 안다. 이미 떠 있는 칸의 옛 CLI 가 부르는 것만 받아 넘긴다 — 2027-02 뒤에 걷는다.
+        "surface.done" => Response::success(id, json!({"ok": true})),
         "input.trace" => {
             let seconds = req.params.get("seconds").and_then(Value::as_u64).unwrap_or(120);
             match backend.input_trace(seconds) {
@@ -691,32 +692,6 @@ fn surface_attention(backend: &dyn Backend, id: Value, params: &Value) -> Respon
     }
 }
 
-fn surface_done(backend: &dyn Backend, id: Value, params: &Value) -> Response {
-    let surface_id = match params.get("surface_id").and_then(|v| v.as_str()) {
-        Some(s) => s,
-        None => return param_err(id, "surface.done requires `surface_id` (string)"),
-    };
-    // outcome 두 값 강제 — board status 칸에서 겪은 "free text 라더니 소비부는 정확
-    // 일치" 함정을 서버 입구에서 막는다. 실패도 정식 보고다(프로즈에만 실으면 못 읽음).
-    let outcome = match params.get("outcome").and_then(|v| v.as_str()) {
-        Some(o @ ("succeeded" | "failed")) => o,
-        Some(other) => {
-            return param_err(
-                id,
-                format!(
-                    "surface.done `outcome` must be \"succeeded\" or \"failed\", got \"{other}\""
-                ),
-            )
-        }
-        None => return param_err(id, "surface.done requires `outcome` (succeeded|failed)"),
-    };
-    let summary = params.get("summary").and_then(|v| v.as_str()).unwrap_or("");
-    match backend.pane_done(surface_id, outcome, summary) {
-        Ok(()) => Response::success(id, json!({"ok": true})),
-        Err(e) => backend_err(id, e),
-    }
-}
-
 #[cfg(feature = "app-update")]
 fn app_restart_approval(backend: &dyn Backend, id: Value, params: &Value) -> Response {
     let Some(approval_id) = params.get("approval_id").and_then(|v| v.as_str()) else {
@@ -831,7 +806,7 @@ fn surface_agent_status(backend: &dyn Backend, id: Value, params: &Value) -> Res
         Some(s) => s,
         None => return param_err(id, "surface.agent_status requires `surface_id` (string)"),
     };
-    // `surface.done` 의 outcome 과 같은 이유로 값을 입구에서 좁힌다 — 오타 하나가
+    // 값을 입구에서 좁힌다 — 오타 하나가
     // 조용히 「아무 일도 안 일어남」이 되는 자리라, 훅 스크립트가 틀리면 알아야 한다.
     let phase = match params.get("phase").and_then(|v| v.as_str()) {
         Some(p @ ("start" | "end" | "clear")) => p,
@@ -1721,8 +1696,6 @@ mod tests {
         cwd: Option<std::path::PathBuf>,
         // claude 가 도는 pane 들 — 부팅 커맨드 가드가 이걸 보고 판정한다.
         board: Vec<crate::backend::PaneActivity>,
-        // 완료 보고 기록 — surface.done 이 outcome 검증을 통과했을 때만 쌓인다.
-        done: Mutex<Vec<(String, String, String)>>,
         // 소환 관계 기록 — (아이 칸, 부른 칸).
         spawners: Mutex<Vec<(String, String)>>,
         // 나쵸 인박스 보고 — 디스크 대신 여기 쌓는다(검증은 실물 build 를 그대로 탄다).
@@ -1805,14 +1778,6 @@ mod tests {
         }
         fn set_ratio_between(&self, pairs: &[(String, String)], ratio: f32, axis: Option<SeamAxis>) -> anyhow::Result<()> {
             self.ratio_between.lock().unwrap().push((pairs.to_vec(), ratio, axis));
-            Ok(())
-        }
-        fn pane_done(&self, surface_id: &str, outcome: &str, summary: &str) -> anyhow::Result<()> {
-            self.done.lock().unwrap().push((
-                surface_id.to_string(),
-                outcome.to_string(),
-                summary.to_string(),
-            ));
             Ok(())
         }
         fn remember_spawner(&self, child: &str, parent: &str) {
@@ -2130,46 +2095,6 @@ mod tests {
         assert!(backend.sent_text.lock().unwrap().is_empty());
     }
 
-
-    /// done 의 outcome 은 두 값뿐 — status 칸에서 겪은 "free text 라더니 소비부는
-    /// 정확 일치" 함정을 서버 입구에서 막는다. 통과한 보고만 backend 에 닿는다.
-    #[test]
-    fn surface_done_gates_outcome_to_two_values() {
-        let backend = FakeBackend::default();
-        let r = dispatch(
-            &backend,
-            req(
-                "surface.done",
-                json!({"surface_id": "surf-1", "outcome": "거의 다 됨", "summary": "x"}),
-            ),
-        );
-        assert!(!r.ok);
-        assert!(
-            r.error.unwrap().message.contains("succeeded"),
-            "고칠 값을 알려줘야 한다"
-        );
-        assert!(
-            backend.done.lock().unwrap().is_empty(),
-            "거부했으면 기록하지 않는다"
-        );
-
-        let r = dispatch(
-            &backend,
-            req(
-                "surface.done",
-                json!({"surface_id": "surf-1", "outcome": "failed", "summary": "빌드 깨짐"}),
-            ),
-        );
-        assert!(r.ok);
-        assert_eq!(
-            backend.done.lock().unwrap().as_slice(),
-            &[(
-                "surf-1".to_string(),
-                "failed".to_string(),
-                "빌드 깨짐".to_string()
-            )]
-        );
-    }
 
     #[test]
     fn boot_command_into_running_pane_is_refused() {

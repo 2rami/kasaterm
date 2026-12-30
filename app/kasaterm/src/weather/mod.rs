@@ -366,18 +366,13 @@ impl App {
             let over = self.weather.pane_override(id);
             let amount = if showers {
                 let tab = self.ws.lock().unwrap().active_tab_pid(id);
-                let (deadline, failed) = self.collab.hub.indicator_report(&tab);
-                let end = deadline.filter(|t| *t > now_ms);
+                let end = self.collab.hub.done_until_ms(&tab).filter(|t| *t > now_ms);
                 if let Some(t) = end {
                     self.weather.next_indicator_change = Some(self.weather.next_indicator_change.map_or(t, |cur| cur.min(t)));
                 }
                 let state = self.agent_state(id);
                 let bg = self.pane_activity.get(id).is_some_and(|a| a.bg_active);
-                let phase = match Phase::of(&state, bg, end.is_some()) {
-                    Some(Phase::Idle | Phase::Done) if failed => Some(Phase::Error),
-                    phase => phase,
-                };
-                let rule = phase.map(|p| {
+                let rule = Phase::of(&state, bg, end.is_some()).map(|p| {
                     let there = if s.devices.is_empty() { None } else { kasa_remote::remote::remote_info(&tab).map(|r| crate::render::pane_identity::device_key(&r.label)) };
                     s.indicator_on(p, there.as_deref().unwrap_or(&here))
                 }).unwrap_or_default();

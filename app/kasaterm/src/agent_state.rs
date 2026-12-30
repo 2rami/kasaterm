@@ -266,20 +266,24 @@ pub(crate) struct Resolved {
     pub since: Instant,
     /// 마지막 턴이 스스로 깨어날 예약을 걸고 끝났다 — 끝남이 아니다.
     pub continues: bool,
-    /// 지금 칸에 붙은 완료 보고(`kasaterm-cli done`).
-    pub report: Option<kasa_agents::ring::Report>,
+    /// 사람이 이 칸에 직접 시킨 마지막 말의 열쇠(`transcript::asked`).
+    pub asked: Option<u64>,
 }
 
-/// 한 pane 의 명시적 완료 보고 한 건. `idle_seen`: 보고 직후엔 그 턴이 아직
-/// working 이라(보고 명령 자체가 턴 안에서 돈다) "working 이면 소거"를 즉시 적용하면
-/// 한 번도 못 보인다 — idle 을 한 번 관찰한 뒤의 working 만 새 브리프로 친다.
-pub(crate) struct DoneReport {
-    pub outcome: String,
-    pub summary: String,
-    pub at: Instant,
-    /// 보고 시각(epoch ms) — `wait --since` 가 옛 브리프의 보고와 새 보고를 가르고, 알림이 보고를 가른다.
-    pub at_ms: u64,
-    pub idle_seen: bool,
+/// 끝난 칸이 「방금 끝냄」 색을 띠는 시간.
+const DONE_SHOWN_MS: u64 = 6000;
+
+impl Resolved {
+    /// 맡은 일을 마치고 쉬는 중인가 — 뒤에서 도는 일·예약·답 안 한 질문·오류가 남지 않았다.
+    pub(crate) fn at_rest(&self) -> bool {
+        matches!(self.state, AgentState::Idle | AgentState::Waiting { kind: WaitKind::Idle, .. })
+            && !self.has_error && !self.continues && !self.bg_active && self.questions.is_empty()
+    }
+
+    /// 이 쉼이 시작된 때(epoch ms). 앱이 켜지기 전부터 쉬던 칸은 모른다.
+    pub(crate) fn finished_at_ms(&self) -> Option<u64> {
+        self.done_until_ms.map(|until| until.saturating_sub(DONE_SHOWN_MS))
+    }
 }
 
 /// Enter 직후 이만큼은 훅·기록이 아직 안 왔어도 열린 턴으로 본다 — UserPromptSubmit 이
@@ -627,9 +631,6 @@ pub(crate) struct StateHub {
     pub perm_mode: Mutex<HashMap<String, String>>,
     /// pane 의 화면 표식 — GUI 스캔(`refresh_pane_activity`)이 틱마다 채운다.
     pub screen: Mutex<HashMap<String, ScreenSigns>>,
-    /// surface_id → 명시적 완료 보고(`kasaterm-cli done`). transcript 휴리스틱은 "놀고 있다"만 알지 "맡은 일이
-    /// 성공/실패로 끝났다"는 모른다 — 학생 자기 보고가 완료 판정의 정본. 보드 빌더(`PtyBackend`)와 같은 맵이다.
-    pub done_reports: Arc<Mutex<HashMap<String, DoneReport>>>,
     /// 지난 판정 때 칸에서 돌던 에이전트 프로세스. 바뀌거나 사라지면 그 프로그램의 진행 중 보고를 버린다.
     agent_pids: Mutex<HashMap<String, u32>>,
     transcript: Mutex<HashMap<String, TurnObservation>>,
@@ -719,9 +720,8 @@ impl StateHub {
             .map(|r| r.state.clone())
             .unwrap_or_default()
     }
-    pub(crate) fn indicator_report(&self, surface: &str) -> (Option<u64>, bool) {
-        self.resolved.lock().unwrap().1.get(surface).map_or((None, false), |r|
-            (r.done_until_ms, r.report.as_ref().is_some_and(|report| report.blocked())))
+    pub(crate) fn done_until_ms(&self, surface: &str) -> Option<u64> {
+        self.resolved.lock().unwrap().1.get(surface).and_then(|r| r.done_until_ms)
     }
 
     pub(crate) fn resolved(&self, surface: &str) -> Option<Resolved> {
@@ -795,6 +795,7 @@ impl StateHub {
             let mut evidence = Evidence { harness, ..Default::default() };
             let mut source = None;
             let mut continues = false;
+            let mut asked = None;
             let mut remote_done_until = None;
             let mirrored = kasa_remote::remote::is_remote_pane(id);
             if mirrored {
@@ -856,6 +857,7 @@ impl StateHub {
                     evidence.bg_active = obs.bg;
                     evidence.behind = obs.behind.clone();
                     continues = obs.continues;
+                    asked = obs.asked;
                     evidence.intent = obs.intent.clone();
                     let sid = obs.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                     evidence.official = match official.get(&sid).map(String::as_str) {
@@ -919,27 +921,20 @@ impl StateHub {
             let has_error = matches!(state, AgentState::Error { .. })
                 || evidence.transcript_error.is_some()
                 || matches!(evidence.official, Some(Official::Waiting { error: true }));
-            // 보고 맵은 보드 빌더도 쥔다 — 기다리지 않고, 못 잡으면 지난 판정의 보고를 그대로 쓴다.
-            let report = match self.done_reports.try_lock() {
-                Ok(mut reports) => current_report(&mut reports, id, &state),
-                Err(_) => previous.get(id).and_then(|prev| prev.report.clone()),
-            };
             let prior = previous.get(id).filter(|p| p.source == source);
-            let resting = matches!(state, AgentState::Idle | AgentState::Waiting { kind: WaitKind::Idle, .. });
-            let done_until_ms = if !resting || has_error || continues || evidence.bg_active || !evidence.questions.is_empty() {
-                None
-            } else if evidence.remote.is_some() {
-                remote_done_until
-            } else if prior.is_some_and(|p| just_finished(p, completion, report.as_ref())) && !report.as_ref().is_some_and(|r| r.blocked()) {
-                Some(kasa_socket::board::now_ms() + 6000)
-            } else {
-                prior.and_then(|p| p.done_until_ms)
-            };
-            next.insert(
-                id.clone(),
-                Resolved { done_until_ms, state, source, completion, questions: evidence.questions, reason,
-                    bg_active: evidence.bg_active, behind: evidence.behind.filter(|_| evidence.bg_active), has_error, intent: evidence.intent, since, continues, report },
-            );
+            let mut now_is = Resolved { done_until_ms: None, state, source, completion, questions: evidence.questions, reason,
+                bg_active: evidence.bg_active, behind: evidence.behind.filter(|_| evidence.bg_active), has_error,
+                intent: evidence.intent, since, continues, asked };
+            if now_is.at_rest() {
+                now_is.done_until_ms = if evidence.remote.is_some() {
+                    remote_done_until
+                } else if prior.is_some_and(|p| just_finished(p, completion)) {
+                    Some(kasa_socket::board::now_ms() + DONE_SHOWN_MS)
+                } else {
+                    prior.and_then(|p| p.done_until_ms)
+                };
+            }
+            next.insert(id.clone(), now_is);
         }
         drop(transcript);
         let wall = std::time::SystemTime::now();
@@ -995,6 +990,12 @@ impl StateHub {
             let state = signal.map(crate::transcript::TurnSignal::state).or_else(|| previous.map(|o| o.state))?;
             let mut questions = previous.map(|o| o.questions.clone()).unwrap_or_default();
             questions.update_tail(&tail);
+            // 긴 일은 시킨 말이 꼬리 밖으로 밀려난다 — 본 것을 쥐고, 일하는 중에 처음 본 칸만 한 번 넓혀 읽는다.
+            let asked = crate::transcript::asked(&tail).or_else(|| match previous {
+                Some(o) => o.asked,
+                None if state == TurnState::Working => crate::transcript::asked(&crate::socket::read_tail(&path, TAIL_WINDOWS[2]).0),
+                None => None,
+            });
             let sid = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let snap = crate::transcript::snapshot_from_tail(&sid, &tail, idle);
             cache.insert(
@@ -1012,6 +1013,7 @@ impl StateHub {
                     bg: !snap.background.is_empty() || !snap.subagents.is_empty(),
                     behind: Behind::of(snap.background.iter().chain(&snap.subagents)),
                     continues: crate::transcript::continues(&tail),
+                    asked,
                 },
             );
         }
@@ -1048,25 +1050,15 @@ pub(crate) fn response_end(id: &str, r: &Resolved) -> Option<kasa_socket::backen
         background: r.bg_active,
         questions: r.questions.iter().map(|q| q.id.clone()).collect(),
         continues: r.continues,
+        asked: r.asked.map(|key| format!("{key:016x}")),
     })
 }
 
-/// 칸의 완료 보고. 쉬는 것을 한 번 본 뒤 다시 일하면 새 일을 받은 것이라 걷는다(보드 빌더와 같은 규칙).
-fn current_report(reports: &mut HashMap<String, DoneReport>, id: &str, state: &AgentState) -> Option<kasa_agents::ring::Report> {
-    let idle = matches!(state, AgentState::Idle | AgentState::Waiting { kind: WaitKind::Idle, .. });
-    if reports.get(id).is_some_and(|r| r.idle_seen && matches!(state, AgentState::Working)) {
-        reports.remove(id);
-    }
-    let report = reports.get_mut(id)?;
-    report.idle_seen |= idle;
-    Some(kasa_agents::ring::Report { key: report.at_ms, outcome: report.outcome.clone(), summary: report.summary.clone() })
-}
-
-/// 쉬게 된 칸이 방금 무언가를 끝냈나 — 턴이 돌고 있었거나, 새 완료 보고·새 끝 열쇠가 섰다.
-fn just_finished(prior: &Resolved, completion: Option<u64>, report: Option<&kasa_agents::ring::Report>) -> bool {
+/// 쉬게 된 칸이 방금 무언가를 끝냈나 — 턴이 돌고 있었거나, 새 끝 열쇠가 섰거나, 끝을 붙들던 남은 일이 걷혔다.
+fn just_finished(prior: &Resolved, completion: Option<u64>) -> bool {
     (prior.state.is_busy() && prior.reason != ENTER_BRIDGE)
-        || (report.is_some() && prior.report.as_ref() != report)
         || (completion.is_some() && prior.completion != completion)
+        || (!prior.has_error && (prior.bg_active || prior.continues || !prior.questions.is_empty()))
 }
 
 /// 거울 칸은 여기서 종료 증거를 만들지 않는다. 원본이 실어 보낸 `response_end` 는 원격 관찰자
@@ -1325,11 +1317,14 @@ mod tests {
     #[test]
     fn an_enter_that_opened_no_turn_finishes_nothing() {
         let was = |state, reason| Resolved { done_until_ms: None, state, source: Some("s".into()), completion: Some(7), questions: Vec::new(),
-            reason, bg_active: false, behind: None, has_error: false, intent: String::new(), since: Instant::now(), continues: false, report: None };
-        assert!(!just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(7), None), "/model 을 고르고 돌아왔다");
-        assert!(just_finished(&was(AgentState::Working, "hook turn open"), Some(7), None));
-        assert!(just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(8), None), "다리 안에서 끝난 짧은 턴은 새 끝 열쇠가 말한다");
-        assert!(!just_finished(&was(AgentState::Idle, "turn closed"), Some(7), None));
+            reason, bg_active: false, behind: None, has_error: false, intent: String::new(), since: Instant::now(), continues: false, asked: None };
+        assert!(!just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(7)), "/model 을 고르고 돌아왔다");
+        assert!(just_finished(&was(AgentState::Working, "hook turn open"), Some(7)));
+        assert!(just_finished(&was(AgentState::Working, ENTER_BRIDGE), Some(8)), "다리 안에서 끝난 짧은 턴은 새 끝 열쇠가 말한다");
+        let mut resting = was(AgentState::Idle, "turn closed");
+        assert!(!just_finished(&resting, Some(7)));
+        resting.bg_active = true;
+        assert!(just_finished(&resting, Some(7)), "뒤에서 돌던 일이 끝났다");
     }
 
     #[test]

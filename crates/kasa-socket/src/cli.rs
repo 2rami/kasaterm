@@ -671,6 +671,11 @@ fn run() -> Result<Option<Response>> {
         }
         return Ok(None);
     }
+    // 끝은 앱이 스스로 안다. 옛 지침으로 뜬 세션이 부르는 것만 받아 넘긴다 — 2027-02 뒤에 `surface.done` 과 함께 걷는다.
+    if cmd == "done" {
+        println!("이제 끝을 따로 알리지 않아도 돼요 — 턴을 마치면 마지막 답이 그대로 알림과 보드에 실려요.");
+        return Ok(None);
+    }
     // 사람은 주소 JSON 을 안 친다(2026-09-16 지시 「몇 개 안 쳐도 바로 되게」) —
     // `tell 이름 본문` 은 보드에서 주소를 찾고, `tell --status ID` 는 보낼 때 적어 둔 주소를 쓴다.
     let tell_label = if cmd == "tell" { resolve_tell_target(&mut args)? } else { None };
@@ -686,9 +691,6 @@ fn run() -> Result<Option<Response>> {
         ))?;
         args.push("--address".into());
         args.push(address.to_string());
-    }
-    if cmd == "done" {
-        args = done_board_args(&args)?;
     }
     let mut request = build_request(&cmd, &args)?;
     // 줄 선 쪽지가 버려지면 보낸 창에 토스트로 알려 달라고 이 기기 앱에 맡긴다. 다른 기기로 곧장 보내는
@@ -924,21 +926,12 @@ fn run_board_watch(socket_path: &str, interval_secs: u64) -> Result<()> {
                     }
                     let intent = e.get("intent").and_then(|v| v.as_str()).unwrap_or("");
                     let waiting = e.get("waiting_for").and_then(|v| v.as_str());
-                    // 명시적 완료 보고 — 상태 줄에 실어 diff 가 잡게 한다: 보고가
-                    // 도착하는 순간(아직 working 이어도) 한 줄이 흐르고, Monitor 의
-                    // done 필터가 idle 전에 깨어난다.
-                    let done = e.get("done_outcome").and_then(|v| v.as_str());
-                    let line = match (done, waiting) {
-                        (Some(d), _) => {
-                            let sum = e.get("done_summary").and_then(|v| v.as_str()).unwrap_or("");
-                            if sum.is_empty() {
-                                format!("{status} [done:{d}] — {intent}")
-                            } else {
-                                format!("{status} [done:{d}] {sum} — {intent}")
-                            }
-                        }
-                        (None, Some(w)) => format!("{status} (waiting: {w}) — {intent}"),
-                        (None, None) => format!("{status} — {intent}"),
+                    let line = if e.get("finished_at_ms").is_some_and(Value::is_u64) {
+                        format!("{status} [끝남] — {}", e.get("last_reply").and_then(|v| v.as_str()).unwrap_or(intent))
+                    } else if let Some(w) = waiting {
+                        format!("{status} (waiting: {w}) — {intent}")
+                    } else {
+                        format!("{status} — {intent}")
                     };
                     cur.insert(id, line);
                 }
@@ -1010,18 +1003,16 @@ fn guide_text(args: &[String], lang: crate::guidance::Lang) -> Result<String> {
     }
 }
 
-/// 새 일을 건네는 브리프(summon·`tell --title`) 끝에 붙이는 한 줄 — 완료 보고가 없으면 `wait` 가 끝나지 않는다. 칸의 학생은 이 규칙을 kasapane 스킬 설명으로 늘 받으므로, 보낸 학생 표식
-/// (`⟦이름⟧`)이 있는 브리프에는 붙이지 않는다. 표식이 없는 브리프(칸 밖 프로그램·셸에서 사람이 보낸 것)는
-/// 화면·폰이 「맡긴 일」을 알아보는 표지가 이 줄뿐이라 남긴다.
-const BRIEF_DONE_HINT: &str = "끝나면 `kasaterm-cli done succeeded '끝난 것·남은 것'`(못 끝냈으면 failed, 막히거나 승인이 필요하면 blocked·needs_approval)으로 보드와 사용자에게 한 번 보고해 주세요.";
+/// 새 일을 건네는 브리프(summon·`tell --title`)의 머리 — 보낸 학생 표식, 칸 밖 프로그램이 맡긴 일이면 `⟦카사텀⟧`. 표식이
+/// 없으면 받은 칸의 대화 보기가 사람 말풍선에 담고, 그 일의 끝에 사람을 부른다. 칸의 셸에서 사람이 친 것은 그대로 둔다.
+fn mark_brief(brief: &str) -> String {
+    let env = |key: &str| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
+    brief_from(brief, env("KASATERM_CHARACTER").as_deref(), env("KASATERM_PANE_ID").is_some())
+}
 
-/// 보낸 학생 표식을 단 뒤의 브리프에 부른다.
-fn with_done_hint(brief: &str) -> String {
-    let body = brief.trim();
-    if body.starts_with('⟦') || body.contains("kasaterm-cli done") {
-        return body.to_string();
-    }
-    format!("{body}\n\n{BRIEF_DONE_HINT}")
+fn brief_from(brief: &str, character: Option<&str>, in_pane: bool) -> String {
+    let sender = character.or((!in_pane).then_some("카사텀"));
+    mark_tell_sender(brief.trim().to_string(), sender)
 }
 /// 부팅한 claude 가 보드에 설 때까지 기다리는 상한.
 const SUMMON_BOOT_SECS: u64 = 90;
@@ -1044,7 +1035,7 @@ fn tell_target_booting(why: &str) -> bool {
 }
 
 /// `summon [--cwd 폴더] [--cmd 부팅명령] [--name 제목] [--tab] [--stdin] [브리프…]` — 부른 pane 옆에 학생을
-/// 세우고, 그 claude 가 보드에 설 때까지 기다렸다가 브리프를 tell 로 건넨다. 학생의 `done` 은 보드에서 읽고 기다린다. 창은 실패해도 닫지 않는다 — 사람이 무엇이 멎었는지 봐야 한다.
+/// 세우고, 그 claude 가 보드에 설 때까지 기다렸다가 브리프를 tell 로 건넨다. 끝은 보드에서 읽고 기다린다. 창은 실패해도 닫지 않는다 — 사람이 무엇이 멎었는지 봐야 한다.
 fn auto_summon_boot(socket_path: &str, requested: &str, machine: Option<&str>) -> Result<String> {
     if !requested.is_empty() && requested != "auto" { return Ok(requested.to_string()); }
     let reply = roundtrip(socket_path, &Request { id: json!("agent-choice"), method: "agent.plan".into(), params: json!({"machine": machine}) })?;
@@ -1143,7 +1134,7 @@ fn run_summon(socket_path: &str, args: &[String]) -> Result<()> {
             params: json!({ "surface_id": surface, "title": title }) });
     }
 
-    let body = with_done_hint(&mark_tell_sender(brief.clone(), std::env::var("KASATERM_CHARACTER").ok().as_deref()));
+    let body = mark_brief(&brief);
     let title = name.clone().or_else(|| brief_title(&brief)).map(|t| crate::tell::normalize_title(&t)).transpose()?
         .filter(|t| !t.is_empty());
     let body = crate::tell::normalize(&body)?;
@@ -1171,7 +1162,7 @@ fn run_summon(socket_path: &str, args: &[String]) -> Result<()> {
         let character = row_text(&row, "character");
         let who = if character.is_empty() { surface.clone() } else { format!("{character}({surface})") };
         println!("{who} 소환 · 지시는 첫 입력으로 넣음");
-        println!("done 보고는 보드에 남아요. 결과를 기다리려면: {wait}");
+        println!("끝나면 보드에 남아요. 결과를 기다리려면: {wait}");
         return Ok(());
     }
 
@@ -1210,7 +1201,7 @@ fn run_summon(socket_path: &str, args: &[String]) -> Result<()> {
     let character = row_text(&row, "character");
     let who = if character.is_empty() { surface.clone() } else { format!("{character}({surface})") };
     println!("{who} 소환 · 지시 {state} · 영수증 {message_id}");
-    println!("done 보고는 보드에 남아요. 결과를 기다리려면: {wait}");
+    println!("끝나면 보드에 남아요. 결과를 기다리려면: {wait}");
     Ok(())
 }
 
@@ -1240,7 +1231,7 @@ fn run_summon_placed(socket_path: &str, spot: SummonSpot, name: Option<String>, 
 
     let chosen_boot = auto_summon_boot(socket_path, boot, placed.get("machine_id").and_then(Value::as_str))?;
     let boot = chosen_boot.as_str();
-    let body = with_done_hint(&mark_tell_sender(brief.to_string(), std::env::var("KASATERM_CHARACTER").ok().as_deref()));
+    let body = mark_brief(brief);
     let title = name.clone().or_else(|| brief_title(brief)).map(|t| crate::tell::normalize_title(&t)).transpose()?
         .filter(|t| !t.is_empty());
     let body = crate::tell::normalize(&body)?;
@@ -1408,14 +1399,14 @@ fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// `wait <이름|%N|이름@기계>… [--since ms|영수증] [--timeout 초]` — 학생들이 `done` 을 보고할 때까지 막고
-/// 기다린다. 백그라운드로 돌리면 끝날 때 부른 claude 가 깨어난다. 종료 코드: 0 모두 성공 · 1 실패 보고 ·
-/// 3 시간 초과 · 4 보드에서 사라짐. 사람 차례(승인·질문)는 끝이 아니라 한 줄 알리고 계속 기다린다.
+/// `wait <이름|%N|이름@기계>… [--since ms|영수증] [--timeout 초]` — 학생들이 맡은 일을 마칠 때까지 막고 기다렸다가
+/// 마지막 답 첫머리를 찍는다. 백그라운드로 돌리면 끝날 때 부른 claude 가 깨어난다. 종료 코드: 0 모두 끝남 ·
+/// 3 시간 초과 · 4 보드에서 사라짐. 사람 차례(승인·질문)와 오류는 끝이 아니라 한 줄 알리고 계속 기다린다.
 ///
-/// `--since`(summon 이 찍어 주는 시각, 또는 tell 영수증 ID)보다 앞선 보고는 옛 브리프의 것이라 안 믿는다.
-/// 없으면 건 순간 이미 쉬고 있던 학생의 보고를 옛 것으로 보고, 다시 일을 시작해 지워진 뒤의 보고만 믿는다.
+/// `--since`(summon 이 찍어 주는 시각, 또는 tell 영수증 ID)보다 앞선 끝은 옛 브리프의 것이라 안 믿는다.
+/// 없으면 건 순간 이미 쉬고 있던 학생의 끝을 옛 것으로 보고, 다시 일을 시작한 뒤의 끝만 믿는다.
 fn run_wait(socket_path: &str, args: &[String]) -> Result<i32> {
-    struct Watch { who: String, machine: String, key: String, stale: bool, asked: bool, missing: u32, outcome: Option<String> }
+    struct Watch { who: String, machine: String, key: String, stale: bool, told: String, missing: u32, ended: Option<u64>, gone: bool }
     let mut timeout = 7200u64;
     let mut since: Option<u64> = None;
     let mut targets: Vec<String> = Vec::new();
@@ -1455,58 +1446,61 @@ fn run_wait(socket_path: &str, args: &[String]) -> Result<i32> {
             who: if character.is_empty() { surface.to_string() } else { format!("{character}({surface})") },
             machine: row_address(row, "machine_id").to_string(),
             key: row_address(row, "surface_key").to_string(),
-            stale: since.is_none() && row.get("done_outcome").is_some() && row_text(row, "status") != "working",
-            asked: false,
+            stale: since.is_none() && row_text(row, "status") != "working",
+            told: String::new(),
             missing: 0,
-            outcome: None,
+            ended: None,
+            gone: false,
         });
     }
     let started = std::time::Instant::now();
     let gap = std::time::Duration::from_secs(if local { 2 } else { 5 });
-    while watches.iter().any(|w| w.outcome.is_none()) {
+    let mut left: Vec<usize> = (0..watches.len()).collect();
+    while !left.is_empty() {
         if started.elapsed() > std::time::Duration::from_secs(timeout) {
-            for w in watches.iter().filter(|w| w.outcome.is_none()) {
-                println!("{} {timeout}초 안에 done 보고 없음 — `kasaterm-cli activity` 로 확인하세요", w.who);
+            for w in left.iter().map(|i| &watches[*i]) {
+                println!("{} {timeout}초 안에 안 끝남 — `kasaterm-cli activity` 로 확인하세요", w.who);
             }
             return Ok(3);
         }
         std::thread::sleep(gap);
         let Ok(rows) = snapshot_rows(socket_path, local) else { continue };
-        for w in watches.iter_mut().filter(|w| w.outcome.is_none()) {
+        left.retain(|i| {
+            let w = &mut watches[*i];
             let Some(row) = rows.iter().find(|p| row_address(p, "machine_id") == w.machine
                 && row_address(p, "surface_key") == w.key) else {
                 // 보드가 한 번 비는 것은 재시작·연결 흔들림일 수 있다 — 한참 안 보일 때만 끝으로 본다.
                 w.missing += 1;
-                if w.missing >= 15 {
+                w.gone = w.missing >= 15;
+                if w.gone {
                     println!("{} 보드에서 사라짐 — 닫혔거나 기기 연결이 끊겼어요", w.who);
-                    w.outcome = Some("gone".into());
                 }
-                continue;
+                return !w.gone;
             };
             w.missing = 0;
             let status = row_text(row, "status");
-            let reported = row.get("done_at_ms").and_then(|v| v.as_u64());
-            let outcome = row.get("done_outcome").and_then(|v| v.as_str())
-                .filter(|_| since.is_none_or(|since| reported.is_none_or(|at| at >= since)));
-            if w.stale {
-                if outcome.is_some() && status != "working" { continue; }
-                w.stale = false;
+            w.stale &= status != "working";
+            let ended = row.get("finished_at_ms").and_then(|v| v.as_u64())
+                .filter(|at| !w.stale && since.is_none_or(|since| *at >= since));
+            // 끝난 듯하다 바로 이어 가는 턴이 있다 — 같은 끝을 두 번 이어 봐야 믿는다.
+            if ended.is_some() && ended == w.ended {
+                let said = row_text(row, "progress");
+                println!("{} 끝남{}", w.who, if said.is_empty() { String::new() } else { format!(" — {said}") });
+                return false;
             }
-            if let Some(outcome) = outcome {
-                let summary = row_text(row, "done_summary");
-                println!("{} {outcome}{}", w.who, if summary.is_empty() { String::new() } else { format!(" — {summary}") });
-                w.outcome = Some(outcome.to_string());
-                continue;
+            w.ended = ended;
+            let trouble = row_text(row, "error");
+            let word = if !trouble.is_empty() { format!("오류로 멈춤({trouble})") }
+                else if status == "waiting" && row_text(row, "attention_kind") != "idle" { "사람 차례(승인·질문 대기)".into() }
+                else { String::new() };
+            if !word.is_empty() && w.told != word {
+                println!("{} {word} — 계속 기다려요", w.who);
             }
-            let asking = status == "waiting" || row.get("attention_kind").is_some();
-            if asking && !w.asked {
-                println!("{} 사람 차례(승인·질문 대기) — 계속 기다려요", w.who);
-            }
-            w.asked = asking;
-        }
+            w.told = word;
+            true
+        });
     }
-    let ended = |kind: &str| watches.iter().any(|w| w.outcome.as_deref() == Some(kind));
-    Ok(if ended("gone") { 4 } else if ended("failed") { 1 } else { 0 })
+    Ok(if watches.iter().any(|w| w.gone) { 4 } else { 0 })
 }
 
 /// 보드 스냅샷의 pane 줄. `local` 이면 이 기계만.
@@ -2103,7 +2097,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "where [찾을 말] [--json] [--machine 기계]  방마다 칸 배치도 + 칸·탭 목록. 캐릭터 이름·%N·제목·웹 주소·문서 경로로 찾는다",
         "                                          「방 N」= 사이드바 ⌘N(--json 의 room_number). window 는 0부터 센 인덱스라 다를 수 있다",
         "board [--all|--local]                     캐릭터 상태. 연락 주소(address)는 --all 에서. 방 번호는 room_number(⌘N)",
-        "board --wait <이름|%N>… [--since ms|영수증] [--timeout 초]   done 보고까지 기다린다(0 성공·1 실패·3 시간초과·4 사라짐)",
+        "board --wait <이름|%N>… [--since ms|영수증] [--timeout 초]   일을 마칠 때까지 기다린다(0 끝남·3 시간초과·4 사라짐)",
         "board-watch --all --json [--since CURSOR] 바뀐 것만 흘려보낸다(Monitor 용)",
         "peek [%N | %N@기계 | 이름@기계 | --address JSON] [줄수]   pane 화면 글자(다른 기기 칸은 카사넷으로)",
         "capture [%N | %N@기계 | 이름@기계 | --address JSON] [경로] | --window [경로]   pane 또는 창 전체 스크린샷",
@@ -2121,7 +2115,6 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "summon [--cwd 폴더] [--tab] [--name 제목] <브리프|--stdin>   캐릭터를 옆에 세우고 브리프까지",
         "summon [--machine 기계] --beside 칸 [--tab] [--cwd 폴더] [--json] …   지정한 작업방에 캐릭터(답: 그 칸 주소)",
         "summon [--machine 기계] --new-room '작업방 이름' [--cwd 폴더] …   새 작업방의 첫 캐릭터(--name 은 캐릭터의 작업명)",
-        "done <succeeded|failed|blocked|needs_restart|needs_approval> [요약]   내 일 보고 — 보드와 사용자 알림에 남긴다",
         "release [파일…]                           내 칸이 고치고 아직 커밋하지 않아 잡고 있는 파일을 다른 칸에 넘기기(생략하면 전부)",
         "sessions [N]                              최근 claude·codex 세션 목록",
     ]),
@@ -2223,7 +2216,7 @@ fn print_help() {
 /// 글을 받는 명령은 `--help` 가 맨 앞일 때만 본다 — `tell --raw %5 git --help` 의 `--help` 는 넣을 글이다.
 fn command_help(cmd: &str, args: &[String]) -> Option<String> {
     let is_help = |a: &String| matches!(a.as_str(), "-h" | "--help");
-    let takes_text = matches!(cmd, "tell" | "tell:raw" | "tell:key" | "launch" | "copy" | "summon" | "done" | "rename-window" | "tab:server" | "do");
+    let takes_text = matches!(cmd, "tell" | "tell:raw" | "tell:key" | "launch" | "copy" | "summon" | "rename-window" | "tab:server" | "do");
     let asked = if takes_text {
         args.first().is_some_and(is_help)
     } else {
@@ -2350,69 +2343,6 @@ fn server_params(args: &[String]) -> Result<Value> {
         params["start"] = json!(!register_only);
     }
     Ok(params)
-}
-
-/// 보드(`surface.done`)이 실패로 받는 보고 종류와 요약 앞에 붙는 사연 — `done_mark` 가 이걸로 되읽는다.
-const DONE_NOTES: [(&str, &str); 3] = [("blocked", "막힘: "), ("needs_restart", "재시작 필요: "), ("needs_approval", "승인 필요: ")];
-
-/// 보드 보고 한 줄의 머리표와 사연을 뗀 요약. 보드은 성공·실패 둘뿐이라 승인을 구하는 보고도 실패로 오는데,
-/// 그대로 `[실패]` 로 찍으면 사람 차례인 일을 망친 일로 읽었다(2026-10-14).
-pub fn done_mark<'a>(outcome: &str, summary: &'a str) -> (&'static str, &'a str) {
-    if outcome == "succeeded" {
-        return ("완료", summary);
-    }
-    DONE_NOTES.iter()
-        .find_map(|(_, note)| summary.strip_prefix(note).map(|rest| (note.trim_end_matches(": "), rest)))
-        .unwrap_or(("실패", summary))
-}
-
-/// `done` 인자를 보드 완료(`surface.done`) 인자로 바꾼다. 보드은 성공·실패 둘만 받으므로 막힘·재시작·승인은
-/// 실패로 적되 요약 앞에 사연을 붙인다.
-fn done_board_args(args: &[String]) -> Result<Vec<String>> {
-    let (mut board, mut words, mut ignored) = (Vec::new(), Vec::new(), Vec::new());
-    let mut i = 0;
-    while i < args.len() {
-        let flag = args[i].as_str();
-        match flag {
-            "--surface" => {
-                let value = args.get(i + 1).ok_or_else(|| anyhow!("{flag} needs a value"))?.clone();
-                board.extend([flag.to_string(), value]);
-                i += 2;
-            }
-            // 나쵸 보고함에만 가던 칸이라 보드에는 실을 데가 없다. 그 시절 브리프가 아직 이 플래그를 박고
-            // 있어 실패시키면 보드 보고까지 못 하니, 값을 버리고 알리기만 한다.
-            "--changed" | "--tests" | "--next" | "--task" | "--conv" | "--machine" | "--run" => {
-                args.get(i + 1).ok_or_else(|| anyhow!("{flag} needs a value"))?;
-                ignored.push(flag);
-                i += 2;
-            }
-            _ => {
-                words.push(args[i].clone());
-                i += 1;
-            }
-        }
-    }
-    if !ignored.is_empty() {
-        eprintln!("kasaterm: done {} 은 이제 안 써요 — 무시하고 보드에만 보고해요. 남길 말은 요약에 넣어 주세요.", ignored.join(" "));
-    }
-    let status = words.first().map(String::as_str).unwrap_or("");
-    let (outcome, note) = match status {
-        "succeeded" | "success" | "ok" => ("succeeded", ""),
-        "failed" | "fail" => ("failed", ""),
-        kind @ ("blocked" | "needs_restart" | "needs_approval") => {
-            ("failed", DONE_NOTES.iter().find(|(k, _)| *k == kind).map_or("", |(_, note)| note))
-        }
-        "" => return Err(anyhow!("done needs <succeeded|failed|blocked|needs_restart|needs_approval> [한 줄 요약]")),
-        other => return Err(anyhow!(
-            "done 상태는 succeeded|failed|blocked|needs_restart|needs_approval 중 하나, 받은 것 \"{other}\""
-        )),
-    };
-    let summary = words[1..].join(" ");
-    board.push(outcome.to_string());
-    if !note.is_empty() || !summary.is_empty() {
-        board.push(format!("{note}{summary}"));
-    }
-    Ok(board)
 }
 
 /// `--body -` reads the text from standard input so long PR bodies need no quoting.
@@ -3017,8 +2947,8 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
             // 무테마로 떴다(2026-09-17 지적 「tell 로 보내면 학생 프사 나오면서 그거 왜 안 되지」).
             // 사람이 직접 친 cli 는 env 가 없어 마커 없이(사용자 발신=무색) 나간다.
             // 제목이 붙은 tell 은 새 일이다 — 답장·알림과 갈리는 표지가 그것뿐이라 거기에만 붙인다.
-            let body = mark_tell_sender(body, std::env::var("KASATERM_CHARACTER").ok().as_deref());
-            let body = if params.get("title").is_some() { with_done_hint(&body) } else { body };
+            let body = if params.get("title").is_some() { mark_brief(&body) }
+                else { mark_tell_sender(body, std::env::var("KASATERM_CHARACTER").ok().as_deref()) };
             params["body"] = json!(crate::tell::normalize(&body)?);
             crate::tell::valid_id(params["message_id"].as_str().unwrap())?;
             eprintln!("tell receipt ID: {}",params["message_id"].as_str().unwrap());
@@ -3159,39 +3089,6 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                     "key": key,
                     "label": label,
                 }),
-            )
-        }
-        "done" => {
-            // done [--surface <id>] <succeeded|failed> [요약...] — 브리프를 마친
-            // 학생의 명시적 완료 보고. 오케스트레이터가 board 에서 완료를 추정하지
-            // 않고 읽게 한다. --surface 기본값은 자기 pane($KASATERM_PANE_ID).
-            let (surface, rest): (String, &[String]) =
-                if args.first().is_some_and(|a| a == "--surface") {
-                    let s = args
-                        .get(1)
-                        .ok_or_else(|| anyhow!("--surface needs an id"))?
-                        .clone();
-                    (s, args.get(2..).unwrap_or(&[]))
-                } else {
-                    let s = std::env::var("KASATERM_PANE_ID")
-                        .map_err(|_| anyhow!("done needs --surface <id> or $KASATERM_PANE_ID"))?;
-                    (s, &args[..])
-                };
-            let outcome = match rest.first().map(String::as_str) {
-                // 흔한 이형 표기는 여기서 정규형으로 — 서버는 두 값만 받는다.
-                Some("succeeded" | "success" | "ok") => "succeeded",
-                Some("failed" | "fail") => "failed",
-                Some(other) => {
-                    return Err(anyhow!(
-                        "done outcome must be succeeded|failed, got \"{other}\""
-                    ))
-                }
-                None => return Err(anyhow!("done needs <succeeded|failed> [한 줄 요약]")),
-            };
-            let summary = rest.get(1..).unwrap_or(&[]).join(" ");
-            (
-                "surface.done",
-                json!({ "surface_id": surface, "outcome": outcome, "summary": summary }),
             )
         }
         "agent-plan" => ("agent.plan",json!({"machine":flag_value(args,"--machine"),"peek":true})),
@@ -5007,37 +4904,6 @@ mod tests {
     }
 
     #[test]
-    fn done_writes_only_the_board_outcome() {
-        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(super::done_board_args(&v(&["succeeded", "다", "했다"])).unwrap(), v(&["succeeded", "다 했다"]));
-        assert_eq!(super::done_board_args(&v(&["failed"])).unwrap(), v(&["failed"]));
-        assert_eq!(
-            super::done_board_args(&v(&["--surface", "%7", "needs_restart", "훅 고침", "--next", "재시작", "--task", "t-1", "--tests", "12 ok"])).unwrap(),
-            v(&["--surface", "%7", "failed", "재시작 필요: 훅 고침"]),
-            "옛 브리프의 보고 플래그는 값째 버리고 보드 보고는 그대로",
-        );
-        assert!(super::done_board_args(&v(&["maybe"])).is_err());
-        assert!(super::done_board_args(&v(&["--next"])).is_err());
-        assert!(super::done_board_args(&v(&["succeeded", "x", "--changed"])).is_err(), "값 없는 플래그는 오타다");
-    }
-
-    #[test]
-    fn report_mark_reads_the_kind_back_from_the_board_summary() {
-        let v = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let mark = |a: &[&str]| {
-            let board = super::done_board_args(&v(a)).unwrap();
-            let (mark, rest) = super::done_mark(&board[0], board.get(1).map_or("", String::as_str));
-            (mark, rest.to_string())
-        };
-        assert_eq!(mark(&["succeeded", "다 했다"]), ("완료", "다 했다".into()));
-        assert_eq!(mark(&["needs_approval", "밀어도 될까요"]), ("승인 필요", "밀어도 될까요".into()));
-        assert_eq!(mark(&["needs_approval"]), ("승인 필요", "".into()));
-        assert_eq!(mark(&["blocked", "키 없음"]), ("막힘", "키 없음".into()));
-        assert_eq!(mark(&["needs_restart", "훅 고침"]), ("재시작 필요", "훅 고침".into()));
-        assert_eq!(mark(&["failed", "시험 3개 실패"]), ("실패", "시험 3개 실패".into()));
-    }
-
-    #[test]
     fn summon_takes_the_purpose_line_as_current_work() {
         let brief = "작업현황 구현을 맡아 줘.\n\n목적: 사이드바 현황 목록\n파일: render.rs";
         assert_eq!(super::brief_title(brief).as_deref(), Some("사이드바 현황 목록"));
@@ -5065,13 +4931,11 @@ mod tests {
         }
         let reply = super::build_request("tell", &v(&["%1", "답장", "한 줄"])).unwrap();
         let reply = reply.params["body"].as_str().unwrap();
-        assert!(reply.ends_with("답장 한 줄") && !reply.contains("kasaterm-cli done"), "제목 없는 답장엔 안 붙는다: {reply}");
-        // 칸 학생은 완료 보고 규칙을 스킬 설명으로 받는다 — 표식 없는 브리프에만 「맡긴 일」 표지로 남긴다.
-        let unmarked = super::with_done_hint("본문 한 줄");
-        assert_eq!(unmarked, format!("본문 한 줄\n\n{}", super::BRIEF_DONE_HINT));
-        assert_eq!(super::with_done_hint(&unmarked), unmarked, "재전달해도 한 벌이다");
-        assert_eq!(super::with_done_hint("⟦쿠모⟧ 본문"), "⟦쿠모⟧ 본문");
-        assert_eq!(super::with_done_hint("끝나면 kasaterm-cli done 으로"), "끝나면 kasaterm-cli done 으로", "이미 말한 브리프엔 겹쳐 붙이지 않는다");
+        assert!(reply.ends_with("답장 한 줄"), "{reply}");
+        assert_eq!(super::brief_from("일 하나", Some("쿠모"), true), "⟦쿠모⟧ 일 하나");
+        assert_eq!(super::brief_from("일 하나", None, false), "⟦카사텀⟧ 일 하나", "칸 밖 프로그램이 맡긴 일은 사람 말이 아니다");
+        assert_eq!(super::brief_from("일 하나", None, true), "일 하나", "칸의 셸에서 사람이 친 말");
+        assert_eq!(super::brief_from("⟦하스⟧ 일 하나", None, false), "⟦하스⟧ 일 하나");
         let dashed = super::build_request("tell", &v(&["%1", "--", "--로 시작하는 본문"])).unwrap();
         assert!(dashed.params["body"].as_str().unwrap().ends_with("--로 시작하는 본문"));
         assert!(super::build_request("tell", &v(&["%1", "옵션 --title 이야기"])).is_ok(), "한 덩어리 본문 속 낱말은 옵션이 아니다");
