@@ -7,6 +7,7 @@
 //! - 켜기: `KASA_RELAY_JOIN_APPROVAL=on`. 끄면 예전처럼 로그인만으로 들어온다(명단 창구는 그대로 답한다).
 //! - 허락 없이 되는 것: 계정의 첫 기기, 같은 카사넷 열쇠로 다시 로그인한 기기(열쇠를 쥐고 있다는 증명을 낸다).
 //! - 쓰던 기기를 다 잃었을 때: 기다리는 동안 쓰던 기기가 한 대도 안 나타나면 7일 뒤 들어오고 옛 기기는 모두 로그아웃된다.
+//! - 동기화를 막아 둔 기기(`KASA_RELAY_SYNC_DENY`)는 남을 들이지도, 명단에 서명하지도 못한다 — 열쇠를 못 맡길 기기의 허락을 믿을 수 없다.
 //! - 컴퓨터끼리는 관문의 말이 아니라 기기 열쇠로 서명한 줄(`kasa_net::trust`)만 믿는다. 여기는 그 줄을 나르기만 한다.
 
 use super::*;
@@ -159,6 +160,10 @@ impl DeviceRec {
 }
 
 impl Gate {
+    fn may_vouch(&self, device_id: &str, rec: &DeviceRec) -> bool {
+        !self.sync_deny.blocks(device_id, rec.machine_id.as_deref())
+    }
+
     pub(super) fn token_waiting(&self, token: &str) -> bool {
         let want = kasa_identity::relay_auth::token_hash(token);
         self.devices.lock().unwrap().values().any(|d| d.revoked_at.is_none() && d.waiting.is_some() && d.token_hash == want)
@@ -354,6 +359,9 @@ struct Statements {
 
 async fn add_statements(State(gate): State<Gate>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> axum::response::Response {
     let Some((me, rec)) = gate.device_of(&headers) else { return refuse(StatusCode::UNAUTHORIZED, "unauthorized") };
+    if !gate.may_vouch(&me, &rec) {
+        return refuse(StatusCode::FORBIDDEN, "vouch_not_allowed");
+    }
     let Ok(Statements { statements }) = serde_json::from_slice::<Statements>(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_request");
     };
@@ -383,6 +391,9 @@ async fn decide(
     body: axum::body::Bytes,
 ) -> axum::response::Response {
     let Some((me, rec)) = gate.device_of(&headers) else { return refuse(StatusCode::UNAUTHORIZED, "unauthorized") };
+    if !gate.may_vouch(&me, &rec) {
+        return refuse(StatusCode::FORBIDDEN, "vouch_not_allowed");
+    }
     let Ok(Decision { allow, statement }) = serde_json::from_slice::<Decision>(&body) else {
         return refuse(StatusCode::BAD_REQUEST, "bad_request");
     };

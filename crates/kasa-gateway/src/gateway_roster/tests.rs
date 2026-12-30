@@ -23,9 +23,14 @@ fn gate_at(dir: &std::path::Path, required: bool) -> Gate {
 }
 
 async fn rig(required: bool) -> Rig {
+    rig_with(required, |_, _| {}).await
+}
+
+async fn rig_with(required: bool, change: impl FnOnce(&mut Gate, &std::path::Path)) -> Rig {
     let dir = std::env::temp_dir().join(format!("kasa-roster-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
-    let gate = gate_at(&dir, required);
+    let mut gate = gate_at(&dir, required);
+    change(&mut gate, &dir);
     Rig { addr: spawn_relay(gate.clone()).await, gate, dir }
 }
 
@@ -212,6 +217,29 @@ async fn waiting_logins_do_not_pile_up() {
     }
     let live = rig.gate.devices.lock().unwrap().values().filter(|d| d.revoked_at.is_none() && d.waiting.is_some()).count();
     assert_eq!(live, MAX_PENDING);
+}
+
+#[tokio::test]
+async fn a_device_kept_away_from_the_keys_cannot_let_anyone_in() {
+    let rig = rig_with(true, |gate, dir| {
+        let list = dir.join("sync-deny.json");
+        std::fs::write(&list, r#"["machine-old-mini"]"#).unwrap();
+        gate.sync_deny = Arc::new(super::super::login_vault::Deny::at(list));
+    }).await;
+    let mini = rig.login("desktop", "machine-old-mini").await;
+    rig.report(&mini).await;
+    let phone = rig.login("phone", "machine-phone").await;
+    rig.report(&phone).await;
+    let line = json!({"statements": [statement(&mini, &phone, Act::Add)]});
+    for (path, body) in [(format!("/relay/roster/devices/{}", phone.id), json!({"allow": true})), ("/relay/roster/statements".into(), line)] {
+        let (status, v) = post(rig.addr, &path, Some(&mini.token), body).await;
+        assert_eq!((status, v["error"].as_str()), (403, Some("vouch_not_allowed")), "{path}");
+    }
+    assert_eq!(rig.roster(&phone).await.1["state"], "waiting");
+    std::fs::write(rig.dir.join("sync-deny.json"), "broken").unwrap();
+    assert_eq!(rig.allow(&mini, &phone, true).await.0, 403, "목록을 못 읽으면 아무도 못 들인다");
+    std::fs::write(rig.dir.join("sync-deny.json"), "[]").unwrap();
+    assert_eq!(rig.allow(&mini, &phone, true).await.0, 200);
 }
 
 #[tokio::test]

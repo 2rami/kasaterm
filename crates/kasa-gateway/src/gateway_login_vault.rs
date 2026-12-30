@@ -39,6 +39,16 @@ impl Deny {
         deny
     }
 
+    #[cfg(test)]
+    pub(super) fn at(path: PathBuf) -> Self {
+        Self(Some(path))
+    }
+
+    /// 이 기기가 목록에 있나. 목록을 못 읽으면 있는 것으로 본다.
+    pub(super) fn blocks(&self, device_id: &str, machine_id: Option<&str>) -> bool {
+        self.list().map_or(true, |list| list.iter().any(|who| who == device_id || Some(who.as_str()) == machine_id))
+    }
+
     fn list(&self) -> Result<Vec<String>, String> {
         let Some(path) = &self.0 else { return Ok(Vec::new()) };
         serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
