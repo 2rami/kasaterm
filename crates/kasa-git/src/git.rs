@@ -1045,6 +1045,22 @@ pub fn head_branch(dir: &Path) -> Option<String> {
 /// 보드가 그 자리에 묶이자 물음마다 일꾼이 하나씩 잠겨 512개가 다 찼고, 다른 기기에서는 그 기기가 끊긴 것으로 보였다(2026-12-30).
 /// 폴더마다 읽는 스레드를 하나만 두고 마지막으로 읽은 답을 준다.
 pub fn head_branch_now(dir: &Path) -> Option<String> {
+    ask_branch(dir, Ask::Recent)
+}
+
+/// [`head_branch_now`] 와 같되 방금 바꾼 브랜치까지 읽어 온다. 한 번 답하고 오래 쉬는 자리에서 지난 답을 주면 그동안 옛
+/// 이름이 남는다. 제때 안 열리는 폴더만 지난 답이다.
+pub fn head_branch_fresh(dir: &Path) -> Option<String> {
+    ask_branch(dir, Ask::Fresh)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Recent,
+    Fresh,
+}
+
+fn ask_branch(dir: &Path, ask: Ask) -> Option<String> {
     use std::sync::{Condvar, Mutex, OnceLock};
     use std::time::{Duration, Instant};
 
@@ -1055,7 +1071,7 @@ pub fn head_branch_now(dir: &Path) -> Option<String> {
         reading: Option<Instant>,
     }
     const FRESH: Duration = Duration::from_millis(1500);
-    /// 처음 묻는 폴더는 이만큼 기다려 본다. 막히지 않은 폴더는 1ms 도 안 걸린다.
+    /// 처음 묻는 폴더와 `Ask::Fresh` 는 이만큼 기다려 본다. 막히지 않은 폴더는 1ms 도 안 걸린다.
     const FIRST: Duration = Duration::from_millis(60);
     const KEEP: usize = 512;
     static SHELF: OnceLock<(Mutex<HashMap<PathBuf, Seen>>, Condvar)> = OnceLock::new();
@@ -1065,7 +1081,7 @@ pub fn head_branch_now(dir: &Path) -> Option<String> {
     let mut held = lock();
     if held.len() > KEEP { held.retain(|_, seen| seen.reading.is_some()); }
     let seen = held.entry(dir.to_path_buf()).or_default();
-    if seen.reading.is_none() && seen.read_at.is_none_or(|at| at.elapsed() >= FRESH) {
+    if seen.reading.is_none() && (ask == Ask::Fresh || seen.read_at.is_none_or(|at| at.elapsed() >= FRESH)) {
         let at = dir.to_path_buf();
         let started = std::thread::Builder::new().name("head-branch".into()).stack_size(128 * 1024).spawn(move || {
             let branch = head_branch(&at);
@@ -1075,7 +1091,7 @@ pub fn head_branch_now(dir: &Path) -> Option<String> {
         if started.is_ok() { seen.reading = Some(Instant::now()); }
     }
     while let Some(seen) = held.get(dir) {
-        let left = seen.reading.filter(|_| seen.read_at.is_none()).and_then(|at| FIRST.checked_sub(at.elapsed()));
+        let left = seen.reading.filter(|_| ask == Ask::Fresh || seen.read_at.is_none()).and_then(|at| FIRST.checked_sub(at.elapsed()));
         let Some(left) = left else { return seen.branch.clone() };
         held = told.wait_timeout(held, left).unwrap_or_else(|e| e.into_inner()).0;
     }
@@ -1547,7 +1563,7 @@ mod head_branch_now_tests {
         std::fs::write(fine.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
 
         let began = Instant::now();
-        for _ in 0..200 { assert_eq!(head_branch_now(&stuck), None); }
+        for _ in 0..200 { assert_eq!((head_branch_now(&stuck), head_branch_fresh(&stuck)), (None, None)); }
         assert!(began.elapsed() < Duration::from_millis(900), "막힌 폴더가 부른 쪽을 붙들었다: {:?}", began.elapsed());
         assert_eq!(head_branch_now(&fine).as_deref(), Some("main"), "다른 폴더는 바로 답한다");
 
@@ -1556,6 +1572,11 @@ mod head_branch_now_tests {
         let until = Instant::now() + Duration::from_secs(3);
         while head_branch_now(&stuck).is_none() && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
         assert_eq!(head_branch_now(&stuck).as_deref(), Some("늦은답"));
+
+        // 한 번 답하고 쉬는 자리는 바꾼 브랜치를 그 자리에서 받는다.
+        assert_eq!(head_branch_fresh(&fine).as_deref(), Some("main"));
+        std::fs::write(fine.join(".git/HEAD"), "ref: refs/heads/just-now\n").unwrap();
+        assert_eq!(head_branch_fresh(&fine).as_deref(), Some("just-now"));
 
         // 브랜치를 바꾸면 곧 따라온다.
         std::fs::write(fine.join(".git/HEAD"), "ref: refs/heads/next\n").unwrap();
