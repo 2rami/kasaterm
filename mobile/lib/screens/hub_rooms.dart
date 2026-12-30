@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../cell_tabs.dart';
 import '../glyphs.dart';
 import '../hub_activity.dart';
 import '../hub_model.dart';
@@ -13,7 +14,6 @@ import '../server.dart';
 import '../status_style.dart';
 import '../student_art.dart';
 import '../student_walk.dart';
-import '../tab_peek.dart';
 import '../weather/card.dart';
 import '../weather/model.dart';
 import 'hub_drag.dart';
@@ -40,10 +40,12 @@ RoomSeat? leadSeat(List<RoomSeat> seats) {
   return best;
 }
 
-/// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮다(데스크톱 `SidebarMetrics::body_h`).
+/// 배치도 높이 — 위아래로 쌓인 줄 수를 따른다. 칸이 하나면 한 줄 글이라 낮고, 탭이 여럿인 칸이 있으면 줄마다 탭 줄만큼 크다
+/// (데스크톱 `SidebarMetrics::body_h`).
 double roomMapHeight(List<PaneRect> rects) {
-  if (rects.length < 2) return Look.cellH;
-  return Look.cellStackH * {for (final r in rects) r.y.round()}.length;
+  final bar = rects.any((r) => r.tabs.length > 1) ? CellTabs.height : 0.0;
+  if (rects.length < 2) return Look.cellH + bar;
+  return (Look.cellStackH + bar) * {for (final r in rects) r.y.round()}.length;
 }
 
 /// 방 하나 — 작은 이름 줄과, 실제로 나뉜 모양 그대로의 칸들(design.md 「허브 방 목록」). 데스크톱 `room_row.rs` 와 같은 짜임이다.
@@ -288,10 +290,6 @@ class HubCell extends StatefulWidget {
     this.wrapPane,
   });
 
-  /// 이보다 좁으면 얼굴과 그림만 두고, 이만큼 넓으면 이름과 상태가 한 줄에 선다.
-  static const faceOnly = 92.0;
-  static const oneLine = 236.0;
-
   final Server server;
   final Pane? pane;
 
@@ -356,56 +354,53 @@ class _HubCellState extends State<HubCell> {
     // 점선은 못 본 끝남에 가려지지 않는다 — 말은 「완료」인데 뒤에서 아직 도는 칸이 쉬는 칸처럼 보인다.
     final alsoBehind = signal == PaneSignal.done && (p!.bgActive || behindTab);
     final corners = BorderRadius.circular(Look.cellRadius);
-    final next = tabbed && widget.online ? tabs[(_page + 1) % tabs.length] : null;
     final body = Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: corners,
         onTap: p == null ? null : () => widget.onOpen(p),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 넘길 때 새 학생이 아래에서 올라온다.
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 260),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeIn,
-              transitionBuilder: (child, anim) => FadeTransition(
-                opacity: anim,
-                child: SlideTransition(
-                  position: Tween(begin: const Offset(0, 0.35), end: Offset.zero).animate(anim),
-                  child: child,
-                ),
-              ),
-              child: KeyedSubtree(
-                key: ValueKey('face-${p?.id ?? 'shell'}'),
-                child: next == null
-                    ? _content(context, p, signal)
-                    : LayoutBuilder(
-                        builder: (context, box) => Padding(
-                          padding: EdgeInsets.only(right: TabPeek.nookOf(box.maxWidth)),
-                          child: _content(context, p, signal),
-                        ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final bar = tabbed && CellTabs.fits(box.biggest);
+            return Stack(
+              children: [
+                Positioned.fill(
+                  top: bar ? CellTabs.height : 0,
+                  // 넘길 때 새 학생이 아래에서 올라온다.
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 260),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeIn,
+                    transitionBuilder: (child, anim) => FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween(begin: const Offset(0, 0.35), end: Offset.zero).animate(anim),
+                        child: child,
                       ),
-              ),
-            ),
-            if (tabbed) Positioned(left: 0, right: 0, bottom: 3, child: _dots(scheme, tabs)),
-            if (next != null)
-              Positioned.fill(
-                child: LayoutBuilder(
-                  builder: (context, box) => Align(
-                    alignment: Alignment.bottomRight,
-                    child: TabPeek(
-                      key: ValueKey('peek-${next.id}'),
-                      server: widget.server,
-                      pane: next,
-                      cell: box.biggest,
-                      onTurn: () => _flip(1),
                     ),
+                    layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+                    child: KeyedSubtree(key: ValueKey('face-${p?.id ?? 'shell'}'), child: _content(context, p, signal)),
                   ),
                 ),
-              ),
-          ],
+                if (bar)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    height: CellTabs.height + 4,
+                    child: CellTabs(
+                      server: widget.server,
+                      tabs: tabs,
+                      at: _page,
+                      dotOf: (tab) => _dotOf(tab, scheme),
+                      onShow: (i) => setState(() => _turned = i),
+                    ),
+                  )
+                else if (tabbed)
+                  Positioned(left: 0, right: 0, bottom: 3, child: _dots(scheme, tabs)),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -554,14 +549,14 @@ class _HubCellState extends State<HubCell> {
       builder: (context, box) {
         final wide = box.maxWidth;
         // 「계정 …」처럼 잘린 글은 아무것도 못 가른다 — 좁은 칸은 얼굴과 그림만 둔다.
-        if (wide < HubCell.faceOnly) {
+        if (wide < 92) {
           return Center(
             child: wide >= 54 && mark != null
                 ? Row(mainAxisSize: MainAxisSize.min, children: [face, const SizedBox(width: 5), mark.iconOnly()])
                 : FittedBox(fit: BoxFit.scaleDown, child: face),
           );
         }
-        if (wide >= HubCell.oneLine) {
+        if (wide >= 236) {
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 9),
             child: Row(
@@ -610,26 +605,38 @@ class _HubCellState extends State<HubCell> {
     );
   }
 
-  /// 몇 장 가운데 몇째인지. 부르거나 끝난 탭의 점은 그 색이다.
-  Widget _dots(ColorScheme scheme, List<Pane?> tabs) => Row(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      for (final (i, tab) in tabs.indexed)
-        Container(
-          width: i == _page ? 8 : 4,
-          height: 4,
-          margin: const EdgeInsets.symmetric(horizontal: 1.75),
-          decoration: BoxDecoration(
-            color: _toneOf(tab, scheme) ?? scheme.onSurface.withValues(alpha: i == _page ? 0.88 : 0.4),
-            borderRadius: BorderRadius.circular(2),
+  /// 탭 줄이 못 서는 칸의 점 — 몇 장 가운데 몇째인지. 부르거나 끝난 탭의 점은 그 색이다.
+  Widget _dots(ColorScheme scheme, List<Pane?> tabs) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (i, tab) in tabs.indexed)
+          Container(
+            width: i == _page ? 8 : 4,
+            height: 4,
+            margin: const EdgeInsets.symmetric(horizontal: 1.75),
+            decoration: BoxDecoration(
+              color: _toneOf(tab, scheme) ?? scheme.onSurface.withValues(alpha: i == _page ? 0.88 : 0.4),
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
-        ),
-    ],
+      ],
+    ),
   );
 
+  PaneSignal? _signalOf(Pane? tab) => tab == null || !widget.online ? null : paneSignalOf(tab, unseen: UnseenDone.of(context, tab));
+
   Color? _toneOf(Pane? tab, ColorScheme scheme) {
-    final signal = tab == null || !widget.online ? null : paneSignalOf(tab, unseen: UnseenDone.of(context, tab));
+    final signal = _signalOf(tab);
     return const {PaneSignal.yours, PaneSignal.trouble, PaneSignal.done}.contains(signal) ? signal!.tone(scheme) : null;
+  }
+
+  /// 쉬는 탭은 점이 없다.
+  TabDot? _dotOf(Pane? tab, ColorScheme scheme) {
+    final signal = _signalOf(tab);
+    if (signal != null) return (color: signal.tone(scheme), hollow: signal == PaneSignal.behind);
+    return tab != null && widget.online && tab.isBusy ? (color: StatusStyle.successText(scheme), hollow: false) : null;
   }
 }
 
