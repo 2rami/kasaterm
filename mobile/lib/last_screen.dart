@@ -105,7 +105,7 @@ class LastScreens {
 
   Future<List<LastScreen>> list() async => [
     for (final head in await _disk?.heads(_scope) ?? const <String>[]) ?LastScreen.decode(head),
-  ];
+  ]..sort((a, b) => b.seenAt.compareTo(a.seenAt));
 
   Future<void> put(LastScreen screen) async => _disk?.write(_scope, _hash(screen.surfaceKey), screen.encode());
 

@@ -170,12 +170,25 @@ void main() {
     });
 
     test('the oldest screens go when the space is full', () async {
+      String at(int seen) => '{"seen_at":$seen}\n${'x' * 90}';
       final disk = IoLastScreenDisk(root: dir, maxBytes: 250);
-      for (final key in ['a', 'b', 'c']) {
-        await disk.write('s', key, '$key\n${'x' * 98}');
-        await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await disk.write('s', 'recent', at(30));
+      await disk.write('s', 'older', at(20));
+      await disk.write('s', 'oldest', at(10));
+      expect(await disk.read('s', 'recent'), isNotNull, reason: '예전 저장본에서 뒤늦게 옮긴 옛 화면이 최근 본 화면을 밀어내면 안 된다');
+      expect(await disk.read('s', 'older'), isNotNull);
+      expect(await disk.read('s', 'oldest'), isNull);
+    });
+
+    test('screens moved in later are still listed by when they were seen', () async {
+      final server = Source();
+      final screens = LastScreens(server, disk: IoLastScreenDisk(root: dir));
+      for (final day in [30, 11, 20]) {
+        await screens.put(LastScreen(surfaceKey: 'day $day', name: '', title: '', harness: 'claude', cwd: '', source: '', offset: 0,
+            seenAt: DateTime.utc(2026, 12, day), pieces: const [('x', false)]));
       }
-      expect(await disk.heads('s'), ['c', 'b']);
+      expect((await screens.list()).map((s) => s.surfaceKey), ['day 30', 'day 20', 'day 11']);
+      server.close();
     });
 
     Future<void> oldSave(String scope, String id, {required String source, String machine = 'mini', String cwd = '/work/app', String key = 'key'}) async {

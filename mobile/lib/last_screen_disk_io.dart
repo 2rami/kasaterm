@@ -22,13 +22,22 @@ class IoLastScreenDisk implements LastScreenDisk {
     return Directory('${root.path}/$scope');
   }
 
-  Future<List<File>> _newest(Directory dir) async {
-    if (!await dir.exists()) return [];
-    final files = [
+  Future<List<File>> _files(Directory dir) async => [
+    if (await dir.exists())
       await for (final f in dir.list(followLinks: false))
-        if (f is File && f.path.endsWith('.jsonl')) (f, await f.lastModified()),
-    ]..sort((a, b) => b.$2.compareTo(a.$2));
-    return [for (final (file, _) in files) file];
+        if (f is File && f.path.endsWith('.jsonl')) f,
+  ];
+
+  Future<String> _head(File file) =>
+      file.openRead().transform(utf8.decoder).transform(const LineSplitter()).firstWhere((_) => true, orElse: () => '');
+
+  /// 파일 고친 때로 재면 예전 저장본에서 옮겨 온 옛 화면이 최근 것이 된다. 읽을 수 없는 파일은 0 이라 먼저 지워진다.
+  Future<int> _seenAt(File file) async {
+    try {
+      return (jsonDecode(await _head(file)) as Map)['seen_at'] as int;
+    } catch (_) {
+      return 0;
+    }
   }
 
   @override
@@ -44,16 +53,17 @@ class IoLastScreenDisk implements LastScreenDisk {
     final tmp = File('${dir.path}/$key.tmp');
     await tmp.writeAsString(text, flush: true);
     await tmp.rename('${dir.path}/$key.jsonl');
-    var used = 0;
-    for (final file in await _newest(dir)) {
-      used += await file.length();
-      if (used > maxBytes) await file.delete();
+    final files = [for (final file in await _files(dir)) (file, await file.length())];
+    var used = files.fold(0, (sum, f) => sum + f.$2);
+    if (used <= maxBytes) return;
+    final oldest = [for (final (file, size) in files) (file, size, await _seenAt(file))]..sort((a, b) => a.$3.compareTo(b.$3));
+    for (final (file, size, _) in oldest) {
+      if (used <= maxBytes) break;
+      await file.delete();
+      used -= size;
     }
   }
 
   @override
-  Future<List<String>> heads(String scope) async => [
-    for (final file in await _newest(await _dir(scope)))
-      await file.openRead().transform(utf8.decoder).transform(const LineSplitter()).firstWhere((_) => true, orElse: () => ''),
-  ];
+  Future<List<String>> heads(String scope) async => [for (final file in await _files(await _dir(scope))) await _head(file)];
 }
