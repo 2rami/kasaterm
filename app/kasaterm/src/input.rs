@@ -1060,8 +1060,8 @@ impl App {
     /// ultracode 가 켜진 pane 을 훑는다 — 입력박스 테두리를 보라색으로 두르는 근거.
     ///
     /// claude 는 이 상태를 statusline payload 에 안 실어 준다(effort 는 low..max 뿐)
-    /// → `ultracode-mark.py`(UserPromptSubmit)가 남기는 마커 파일이 유일한 신호다.
-    /// **턴 단위**라 다음 프롬프트에 키워드가 없으면 훅이 지우고 테두리도 함께 꺼진다.
+    /// → 프롬프트를 보낼 때 남기는 마커 파일이 신호다(`kasa_socket::ultracode`).
+    /// 다음 프롬프트에서 다시 판정하므로, 키워드로 켠 턴이 지나면 테두리도 함께 꺼진다.
     /// 바깥주소(터널) 칩 상태 — 조회에 pgrep 서브프로세스가 들어가므로 5초
     /// 박자로만 본다(칩을 누른 손은 handler 가 낙관 반영하고 이 폴이 확정한다).
     fn refresh_tunnel_chip(&mut self) {
@@ -1142,7 +1142,7 @@ impl App {
     }
 
     pub(crate) fn refresh_pane_ultracode(&mut self) {
-        let dir = std::path::Path::new("/tmp/kasaterm-collab/ultracode");
+        let dir = kasa_socket::ultracode::dir();
         // 앱이 transcript 꼬리에서 직접 읽은 판정. 훅은 **프롬프트를 보내야** 도는데,
         // `/effort` 로 켜고 프롬프트 없이 앱을 끄는 것이 자연스러운 사용이라 그 구간엔
         // 표식이 아예 없었다 — 그러면 저장이 xhigh 로 굳어 다음 실행이 ultracode 를

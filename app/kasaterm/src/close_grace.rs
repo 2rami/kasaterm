@@ -1,12 +1,7 @@
 //! Ordinary close is a short undo grace, not background execution.
 use super::*;
 
-pub(crate) fn marker_path(pane: &str) -> Option<std::path::PathBuf> {
-    let id = pane.strip_prefix('%')?;
-    if id.is_empty() || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) { return None; }
-    let socket = std::env::var("KASATERM_SOCKET_PATH").ok()?;
-    Some(std::path::PathBuf::from(format!("{socket}.closing")).join(id))
-}
+pub(crate) use kasa_socket::closing_marker as marker_path;
 
 pub(crate) fn clear_marker(pane: &str) {
     if let Some(path) = marker_path(pane) { let _ = std::fs::remove_file(path); }

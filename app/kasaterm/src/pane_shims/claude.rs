@@ -261,121 +261,11 @@ pub(crate) fn install_claude_hook_shim(shim_dir: &std::path::Path) {
     // resolvers. Publish the path already proven here so Windows dev builds
     // do not lose the roster while still finding the hook scripts.
     std::env::set_var("KASATERM_COLLAB_HOOKS_DIR", &hooks_dir);
-    // Windows pane 셸은 Git bash(sh 있음) — wrapper 는 그대로 쓴다. sh 더블쿼트 안
-    // 백슬래시는 케이스별로 씹히므로 경로는 슬래시로 통일(Git bash 는 C:/ 혼용 허용).
-    let hd = if cfg!(windows) {
-        hooks_dir.display().to_string().replace('\\', "/")
-    } else {
-        hooks_dir.display().to_string()
-    };
-    // Windows Claude 는 훅을 네이티브 프로세스로 띄워 Git Bash 의 명령 탐색을
-    // 거치지 않는다. PATH 에 `sh` 이름이 없으면 SessionStart 가 무음 실패해 학생
-    // 배정만 사라지므로 설치된 sh.exe 절대경로를 설정에 굽는다.
-    let hook_sh = hook_shell_program();
-    let cmd = |script: &str, timeout: u64| {
-        // 「kasaterm-turn.sh end」처럼 인자가 붙은 것은 **경로만** 따옴표에 넣는다 — 통째로
-        // 감싸면 sh 가 「…/kasaterm-turn.sh end」라는 파일을 찾아 No such file 로 죽고,
-        // 턴 경계가 앱에 한 번도 안 닿았다(2026-09-18 실측: Stop 훅 오류가 매 턴 떴다).
-        let (file, args) = match script.split_once(' ') {
-            Some((f, a)) => (f, format!(" {a}")),
-            None => (script, String::new()),
-        };
-        let run = if cfg!(windows) {
-            match file.strip_suffix(".py") {
-                Some(_) => format!(
-                    "{} -X utf8 \"{hd}/{file}\"{args}",
-                    python3_program().unwrap_or("python3")
-                ),
-                None => format!("\"{hook_sh}\" \"{hd}/{file}\"{args}"),
-            }
-        } else {
-            format!("\"{hd}/{file}\"{args}")
-        };
-        serde_json::json!({ "type": "command", "command": run, "timeout": timeout })
-    };
-    // Mirrors what install-hooks.sh used to register globally — same matcher
-    // and timeouts, so in-pane behavior is unchanged.
-    let mut settings = serde_json::json!({
-        "hooks": {
-            // 세션 시작/재개 즉시 bind → 첫 프롬프트 전에도 board 에 뜬다. SessionStart 는
-            // startup·resume·clear 에 모두 발화하므로 relaunch 후 claude --resume 재바인딩도
-            // 커버. transcript 자체는 discover_transcript(cwd→projects, --session-id)로
-            // hook-free 라 이 bind 는 roster(복구)·즉시성 보조일 뿐.
-            "SessionStart": [{ "hooks": [cmd("kasaterm-bind-transcript.sh", 5000)] }],
-            // UserPromptSubmit(board-context.py) 제거 — 프롬프트마다 persona+board+inbox 를
-            // additionalContext 로 주입해 소넷 워커 컨텍스트가 누적·과대했다(사용자 06-14).
-            // persona 는 스폰 시 `--append-system-prompt`로 1회(캐시돼 per-turn 0) 대체.
-            // board/inbox 자동인지는 폐기 — 조율은 GUI(KASA OS) 와 명시적 kasacollab 으로.
-            // 같은 방 다른 pane 이 같은 파일을 작업 중이면 Edit 직전에 막는다
-            // (transcript 직접 비교, 데몬 무관). 모든 pane 공통 안전망.
-            // 진행 표시 정본(`kasaterm-agent-status.sh`) — 서브에이전트·백그라운드의
-            // 시작과 끝을 그 순간 받는다. matcher 를 안 거는 이유: 걸러야 할 것이
-            // 도구 **이름**이 아니라 `tool_input.run_in_background` 라 matcher 로는
-            // 표현이 안 되고, 스크립트가 첫 줄에서 bash 만으로 관심 밖을 쳐낸다.
-            // timeout 은 초 단위라 5 초 — 표시가 한 번 빠지는 것이 도구 호출이
-            // 늦어지는 것보다 낫다(옆의 5000 은 사실상 무제한이다).
-            // 닫힌 pane 으로 가는 SendMessage 를 그 자리서 막는다. 사용자가 닫아도
-            // 그 안의 claude 는 계속 도는데 **명부(ListAgents)에는 닫힘이 안 보여서**,
-            // 학생이 멀쩡한 줄 알고 일을 시키고 그 작업이 사용자 눈 밖에서 돌았다
-            // (사용자 2026-08-15). board 의 `detached` 로 이미 알 수 있지만 그건 보러
-            // 가야 보이고, 안 보고 보내는 것이 사고의 형태다.
-            // 패턴 뒤에 옵션을 단 macOS pkill 은 옆 칸 claude 를 모두 끈다 — 끄기 전에 막는다(kill-guard).
-            "PreToolUse": [
-                { "matcher": "Edit|Write|MultiEdit", "hooks": [cmd("kasaterm-conflict-guard.py", 5000)] },
-                { "matcher": "Bash", "hooks": [cmd("kasaterm-kill-guard.py", 5)] },
-                { "hooks": [cmd("kasaterm-closed-pane-guard.py", 5000)] },
-                { "hooks": [cmd("kasaterm-agent-status.sh", 5)] }
-            ],
-            "PostToolUse": [
-                { "matcher": "SendUserFile", "hooks": [cmd("auto-imgopen.sh", 10)] },
-                // 목록에 뜨는 이름도 전부 세션 이름이라, 학생이 그것을 사람 이름으로 쓰게
-                // 된다. 목록 자체는 안 건드리고 옆에 이름↔캐릭터 표만 붙인다 —
-                // **부를 때는 캐릭터, `to:` 주소는 목록의 그 이름**이라는 구분이 요점이다.
-                { "matcher": "ListAgents", "hooks": [cmd("kasaterm-peer-name.py", 5000)] },
-                { "hooks": [cmd("kasaterm-steer-hook.sh", 5000)] },
-                { "hooks": [cmd("kasaterm-agent-status.sh", 5)] }
-            ],
-            // ultracode 는 effort 와 별개 상태인데 claude 가 statusline 에 안 실어 준다
-            // (payload 스펙의 effort 는 low|medium|high|xhigh|max 뿐). 여러 에이전트를
-            // 푸는 턴인지가 화면에 안 보이므로, 프롬프트를 보고 마커를 남겨 statusline 이
-            // 읽게 한다. 턴 단위 opt-in 이라 마커도 프롬프트마다 다시 쓰고 지운다.
-            // 도착한 cross-session 메시지의 `from-name` 은 **세션 이름**이라 화면의 캐릭터
-            // 이름과 다르다. 태그는 claude 가 직접 만들고 명부도 claude 가 안에 들고 있어
-            // (밖에서 파일을 고쳐도 안 먹는다 — 실측) 앱이 끼어들 자리가 여기뿐이다.
-            // ⚠️ 위에서 걷어낸 board-context.py 와 혼동하지 말 것: 그건 프롬프트마다
-            // board 전체를 밀어 넣어 컨텍스트를 부풀렸고, 이건 **메시지가 온 턴에만**
-            // **발신자 한 줄만** 낸다. 그 좁힘을 풀면 같은 비용이 그대로 돌아온다.
-            // stdout 에 JSON 을 내므로 ultracode-mark 와 **다른 그룹**에 둔다(Stop 의
-            // stop-drain 과 같은 이유 — 한 그룹에 섞이면 결정이 깨질 수 있다).
-            // 턴 경계(`kasaterm-turn.sh`) — pane 상태의 정본. 프롬프트 제출이 열고 Stop 이
-            // 닫으며, PreCompact 가 압축 시작을 알린다(끝은 SessionStart(source=compact) 를
-            // bind-transcript 가 받는다). 화면의 스피너를 읽어 상태를 짐작하던 것을 대신한다.
-            // bash+sed 뿐이라 프롬프트 핫패스에 인터프리터가 안 뜬다.
-            "UserPromptSubmit": [
-                { "hooks": [cmd("kasaterm-turn.sh start", 5)] },
-                { "hooks": [cmd("kasaterm-closed-pane-guard.py", 5000)] },
-                { "hooks": [cmd("ultracode-mark.py", 3000)] },
-                { "hooks": [cmd("kasaterm-peer-name.py", 5000)] }
-            ],
-            "PreCompact": [
-                { "hooks": [cmd("kasaterm-turn.sh compact_start", 5)] }
-            ],
-            // Stop can be blocked by another hook; completion notifications require
-            // a normal engine/transcript end rather than this provisional boundary.
-            "Stop": [
-                { "hooks": [cmd("kasaterm-turn.sh end", 5)] },
-                { "hooks": [cmd("kasaterm-agent-status.sh", 5)] }
-            ],
-            // 종류별로 나눠 건다 — 승인(permission) · 질문/선택(question) · 답 없이 방치
-            // (idle). auth_success·agent_completed 같은 것은 사람을 기다리는 게 아니라
-            // 안 건다. 스크립트는 페이로드의 종류를 먼저 보고, 없으면 인자를 쓴다(옛
-            // claude 가 matcher 를 무시해도 종류가 안 섞인다).
-            "Notification": [
-                { "matcher": "permission_prompt", "hooks": [cmd("kasaterm-notify-attention.sh permission", 5000)] },
-                { "matcher": "elicitation_dialog|elicitation_url_dialog|agent_needs_input", "hooks": [cmd("kasaterm-notify-attention.sh question", 5000)] },
-                { "matcher": "idle_prompt", "hooks": [cmd("kasaterm-notify-attention.sh idle", 5000)] },
-            ],
-        },
+    // sh 큰따옴표 안의 역슬래시는 씹히므로 경로는 슬래시로 — Git bash 는 C:/ 를 받는다.
+    let hd = hooks_dir.display().to_string().replace(if cfg!(windows) { "\\" } else { "/" }, "/");
+    // 훅은 걸지 않는다 — 세션·프롬프트·도구 사건은 연결 mod 가 앱에 묻는다(docs/claude-mod-bridge.md 「사건에 답하기」). 사건마다
+    // 셸·파이썬을 띄우지 않아 빠르고, 파이썬이 없는 Windows 에서도 같은 규칙이 돈다.
+    let settings = serde_json::json!({
         // statusLine 도 세션 스코프 --settings 로 주입 — 배정 학생 프사(U+FFFC)·model·git·
         // ctx%·effort + 내부 cd 보고(report-cwd). pane 안에서만 우리 것, 밖 claude 는
         // 사용자 ~/.claude/settings.json statusLine 그대로(--settings 는 pane PATH 한정).
@@ -393,23 +283,6 @@ pub(crate) fn install_claude_hook_shim(shim_dir: &std::path::Path) {
         // 학생을 굴리는 흐름이 매 메시지 사용자 클릭에서 끊긴다(08-09: accept 로 도달 확인).
         "crossSessionInbound": "accept",
     });
-    if cfg!(windows) {
-        // conflict-guard 는 python 의존 — 기본 Windows 엔 쓸 만한 인터프리터가 없어
-        // 훅이 매 Edit 마다 실패 노이즈를 낸다. 실제로 찾았을 때만 유지한다
-        // (`python3` 이라는 이름만 보면 안 된다 — Windows 의 그 이름은 exit 49 로
-        // 죽는 MS Store 스텁이라, 실행해서 "Python 3" 을 확인하는 쪽이 정본이다).
-        //
-        // 같은 remove 에 진행 표시 훅(`agent-status`)의 `PreToolUse` 도 함께 빠지는데,
-        // 그게 맞다 — 그 스크립트도 payload 파싱에 python 을 쓰므로 남겨 봐야 아무
-        // 일도 못 한다. Windows 는 transcript 폴백으로 표시가 이어진다(꼬리 한계는
-        // 그대로 남지만, 훅이 없는 편보다 낫다).
-        if python3_program().is_none() {
-            settings["hooks"]
-                .as_object_mut()
-                .unwrap()
-                .remove("PreToolUse");
-        }
-    }
     let settings_path = shim_dir.join("claude-hooks-settings.json");
     {
         match serde_json::to_string_pretty(&settings) {
@@ -426,7 +299,7 @@ pub(crate) fn install_claude_hook_shim(shim_dir: &std::path::Path) {
         }
     }
     // 카사텀 지침은 kasapane 스킬로 싣고(`install_kasapane_skill`) 실행 지침엔 말투만 둔다. 말투가 없으면 빈
-    // `--append-system-prompt` 를 붙이지 않는다 — 바인딩 훅은 그 인자가 없을 때만 앱에 말투를 물어 싣는다.
+    // `--append-system-prompt` 를 붙이지 않는다 — 세션 시작 때 그 인자가 없으면 앱이 말투를 다시 싣는다(`claude_hooks::lost_persona`).
     install_kasapane_skill(shim_dir);
     let persona_line = "if [ -n \"$PERSONA_OK\" ]; then\n\
 set -- --plugin-dir \"$SELF_DIR/kasapane\" \"$@\"\n\
@@ -763,12 +636,8 @@ exec kasaterm-cli machines connect \"$M\" --here ${{KASATERM_PANE_ID:+\"$KASATER
         return;
     }
     write_cmd_launcher(shim_dir, "kasacollab");
-    // sh 훅 아홉 개가 전부 `python3` 을 이름으로 부른다(bind-transcript·steer·
-    // stop-drain·notify·auto-imgopen …). Windows 에서 그 이름은 MS Store 스텁이라
-    // exit 49 로 죽고, 훅들은 죄다 `2>/dev/null || true` 라 **무음으로 통째 정지**
-    // 했다 — bind·steer·drain 이 전부 안 도는 상태가 눈에 안 보였다. 훅을 하나씩
-    // 고치는 대신 pane PATH 맨 앞(shim_dir)에 진짜를 가리키는 `python3` 를 놓는다.
-    // 이름이 이미 맞으면(unix) 아무것도 안 만든다.
+    // Windows 의 `python3` 은 exit 49 로 죽는 MS Store 스텁이다. 칸 안에서 그 이름으로 부르는 것이 조용히 멎지 않게
+    // PATH 맨 앞에 진짜를 가리키는 `python3` 를 놓는다. 이름이 이미 맞으면(unix) 아무것도 안 만든다.
     if cfg!(windows) && py != "python3" && python3_program().is_some() {
         let bridge = format!("#!/bin/sh\nexec {py} -X utf8 \"$@\"\n");
         match write_shim(&shim_dir.join("python3"), bridge) {
@@ -895,78 +764,17 @@ mod tests {
         assert!(!rename_cmd_is_ours(None));
     }
 
-    /// 설정에 적힌 훅 스크립트가 **실제로 있는지**. 이름을 잘못 적으면 claude 는
-    /// 그 훅을 조용히 건너뛴다 — 오류도 안 나고, 막으려던 것이 안 막히는데 화면은
-    /// 평소와 똑같다. 가드류 훅은 그 침묵이 곧 통과라 특히 위험하다.
+    /// 칸의 claude 는 훅 없이 뜬다. 상태줄과 다른 칸의 말을 받는 설정만 싣는다.
     #[test]
-    fn every_hook_script_named_in_the_settings_exists() {
-        let dir = std::env::temp_dir().join(format!("kt-shim-scripts-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn the_pane_settings_register_no_hooks() {
+        let dir = std::env::temp_dir().join(format!("kt-shim-settings-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         install_claude_hook_shim(&dir);
-        let Ok(raw) = std::fs::read(dir.join("claude-hooks-settings.json")) else {
-            // collab-hooks 미해석 환경(번들 밖 CI)이면 생성 자체가 스킵된다.
-            return;
-        };
-        let settings: serde_json::Value = serde_json::from_slice(&raw).unwrap();
-        let mut seen = 0usize;
-        let mut walk = |v: &serde_json::Value| {
-            let Some(c) = v.as_str() else { return };
-            for tok in c.split('"') {
-                if !(tok.ends_with(".py") || tok.ends_with(".sh")) {
-                    continue;
-                }
-                // 인터프리터 앞머리(`python3 -X utf8 `)가 붙은 형태도 있어 마지막
-                // 조각만 본다. 대조는 **레포의** collab-hooks 로 한다 — 설정이 가리키는
-                // 것은 설치된 번들이고, 그쪽이 낡은 건 다시 구우면 되는 별개 문제다.
-                // 여기서 잡으려는 것은 이름 오타 하나로 훅이 통째로 안 도는 쪽이다.
-                let path = tok.rsplit(' ').next().unwrap_or(tok);
-                let name = path.rsplit('/').next().unwrap_or(path);
-                seen += 1;
-                let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("collab-hooks")
-                    .join(name);
-                assert!(
-                    src.is_file(),
-                    "설정이 가리키는 훅 스크립트가 레포에 없다: {name}"
-                );
-            }
-        };
-        for group in [
-            "SessionStart",
-            "PreToolUse",
-            "PostToolUse",
-            "UserPromptSubmit",
-            "PreCompact",
-            "Stop",
-            "Notification",
-        ] {
-            let Some(entries) = settings
-                .pointer(&format!("/hooks/{group}"))
-                .and_then(|v| v.as_array())
-            else {
-                continue;
-            };
-            for e in entries {
-                let Some(hooks) = e.get("hooks").and_then(|v| v.as_array()) else {
-                    continue;
-                };
-                for h in hooks {
-                    if let Some(c) = h.get("command") {
-                        walk(c);
-                    }
-                }
-            }
-        }
-        walk(
-            settings
-                .pointer("/statusLine/command")
-                .unwrap_or(&serde_json::Value::Null),
-        );
-        assert!(
-            seen >= 5,
-            "훅 경로를 하나도 못 읽었다 — 설정 모양이 바뀌었나 ({seen})"
-        );
+        let settings: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("claude-hooks-settings.json")).unwrap()).unwrap();
+        let keys: std::collections::BTreeSet<_> = settings.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["crossSessionInbound", "statusLine"].into());
+        assert!(dir.join("claude-mods/kasaterm-bridge/hooks/register.ts").is_file(), "훅이 하던 일을 할 연결 mod 는 실린다");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -984,23 +792,6 @@ mod tests {
         };
         #[cfg(windows)]
         {
-            let settings: serde_json::Value = serde_json::from_slice(
-                &std::fs::read(dir.join("claude-hooks-settings.json")).unwrap(),
-            )
-            .unwrap();
-            let session_start = settings
-                .pointer("/hooks/SessionStart/0/hooks/0/command")
-                .and_then(|v| v.as_str())
-                .unwrap();
-            let sh = hook_shell_program();
-            assert!(
-                std::path::Path::new(&sh).is_file(),
-                "Git for Windows sh.exe must exist for Claude hooks"
-            );
-            assert!(
-                session_start.starts_with(&format!("\"{sh}\" ")),
-                "Windows hook must use the absolute sh.exe path: {session_start}"
-            );
             let cmd = std::fs::read_to_string(dir.join("claude.cmd")).unwrap();
             assert!(cmd.contains("sh.exe\" \"%~dpn0\" %*"), "{cmd}");
         }

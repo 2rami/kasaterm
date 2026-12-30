@@ -131,6 +131,25 @@ fn run() -> Result<Option<Response>> {
         let _ = writeln!(std::io::stdout().lock(), "{}", text.trim_end());
         return Ok(None);
     }
+    match args.split_first() {
+        // 내가 잡은 파일 놓기 — 앱이 꺼져 있어도 된다. 기록은 파일이다.
+        Some((cmd, files)) if cmd == "release" => {
+            let pane = std::env::var("KASATERM_PANE_ID").context("카사텀 칸 안에서만 놓을 수 있어요")?;
+            let cwd = std::env::current_dir()?;
+            let files: Vec<_> = files.iter().map(|file| cwd.join(file)).collect();
+            println!("{}개 놓았어요", crate::claims::release(&pane, &files)?);
+            return Ok(None);
+        }
+        // 칸의 `pkill`·`pgrep` 이 진짜를 부르기 전에 묻는다. 막을 때만 65 — 이 명령이 없거나 죽으면 그대로 돌게.
+        Some((cmd, rest)) if cmd == "pkill-check" => {
+            if let Some(hit) = rest.split_first().and_then(|(tool, args)| crate::pkill::check(tool, args)) {
+                eprintln!("{}", crate::pkill::reason(&hit, crate::guidance::Lang::from_settings()));
+                std::process::exit(65);
+            }
+            return Ok(None);
+        }
+        _ => {}
+    }
     if args.first().is_some_and(|a| a == "parent-pid") {
         let pid = parent_pid().ok_or_else(|| anyhow!("부모 프로세스를 못 찾았어요"))?;
         let _ = writeln!(std::io::stdout().lock(), "{pid}");
@@ -614,7 +633,7 @@ fn run() -> Result<Option<Response>> {
         println!("{}", disk::run(&args)?);
         return Ok(None);
     }
-    // `memo` — 화면에 붙여 두는 메모(docs/memo.md). `brief` 는 세션 시작 훅이 부른다 — 앱이 없거나 메모가 없으면 조용하다.
+    // `memo` — 화면에 붙여 두는 메모(docs/memo.md). `brief` 는 GUI 없는 호스트의 세션 시작 훅이 부른다 — 앱이 없거나 메모가 없으면 조용하다.
     if cmd == "memo" {
         let brief = args.first().is_some_and(|arg| arg == "brief");
         let (method, mut params) = if brief { ("memo.list", json!({})) } else { memo::params(&args)? };
@@ -626,7 +645,7 @@ fn run() -> Result<Option<Response>> {
         let request = Request { id: json!("cli-memo"), method: method.into(), params };
         let response = roundtrip(&resolve_socket_path()?, &request);
         if brief {
-            if let Some(text) = response.ok().filter(|r| r.ok).and_then(|r| r.result).and_then(|r| memo::brief(&r)) {
+            if let Some(text) = response.ok().filter(|r| r.ok).and_then(|r| r.result).and_then(|r| crate::memo::brief(&r, crate::guidance::Lang::from_settings())) {
                 println!("{text}");
             }
             return Ok(None);
@@ -2103,6 +2122,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "summon [--machine 기계] --beside 칸 [--tab] [--cwd 폴더] [--json] …   지정한 작업방에 캐릭터(답: 그 칸 주소)",
         "summon [--machine 기계] --new-room '작업방 이름' [--cwd 폴더] …   새 작업방의 첫 캐릭터(--name 은 캐릭터의 작업명)",
         "done <succeeded|failed|blocked|needs_restart|needs_approval> [요약]   내 일 보고 — 보드와 사용자 알림에 남긴다",
+        "release [파일…]                           내 칸이 고치고 아직 커밋하지 않아 잡고 있는 파일을 다른 칸에 넘기기(생략하면 전부)",
         "sessions [N]                              최근 claude·codex 세션 목록",
     ]),
     ("창·칸 조작", &[

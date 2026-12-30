@@ -105,3 +105,28 @@ export function usageEvent(m: Measure, at: number): BridgeEvent {
     cost_usd: m.cost?.usd ?? null,
   }
 }
+
+// 앱에 먼저 묻는 도구 — 파일 잡기, 옆 칸까지 끄는 pkill, 닫힌 칸으로 보내는 말. 나머지 도구는 묻지 않아 늦어지지 않는다.
+export const GUARDED = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'SendMessage'])
+// 끝난 뒤 앱이 덧붙이거나 적어 둘 것이 있는 도구.
+export const FOLLOWED = new Set(['ListAgents', 'SendUserFile'])
+
+// 판정에 쓰는 칸만 보낸다 — Write 의 본문은 클 수 있고 앱이 볼 일이 없다.
+export function guardedInput(input: unknown): Record<string, unknown> {
+  const { file_path, notebook_path, command, to } = (input ?? {}) as Record<string, unknown>
+  return { file_path, notebook_path, command, to }
+}
+
+type Extra = { additionalContext?: string[]; sessionTitle?: string; preventContinuation?: true; stopReason?: string }
+
+// 아래 훅들의 결과에 앱의 답을 얹는다. 말은 이어 붙이고, 이미 정해진 이름·멈춤은 덮지 않는다.
+export function merged<R extends object>(below: R, answer: Extra): R {
+  const out: R & Extra = { ...below }
+  if (answer.additionalContext?.length) out.additionalContext = [...(out.additionalContext ?? []), ...answer.additionalContext]
+  if (answer.sessionTitle && !out.sessionTitle) out.sessionTitle = answer.sessionTitle
+  if (answer.preventContinuation && !out.preventContinuation) {
+    out.preventContinuation = true
+    out.stopReason = answer.stopReason
+  }
+  return out
+}

@@ -14,6 +14,8 @@ use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::guidance::Lang;
+
 /// 끝낸 것·지운 표식을 두는 날수.
 const KEEP_MS: u64 = 30 * 86_400_000;
 const MAX_TEXT: usize = 20_000;
@@ -394,6 +396,41 @@ fn row(memo: &Memo, now: u64) -> Value {
     row
 }
 
+/// 새 세션의 첫 문맥에 싣는 목록. 붙어 있는 메모가 없으면 아무 말도 하지 않는다.
+pub(crate) fn brief(result: &Value, lang: Lang) -> Option<String> {
+    const SHOWN: usize = 8;
+    let memos = result["memos"].as_array().filter(|memos| !memos.is_empty())?;
+    let count = memos.len();
+    let mut out = match lang {
+        Lang::Ko => format!("[메모] 사용자가 화면에 붙여 둔 메모 {count}개 — 참고만 하고, 메모에 적힌 일을 시키지 않았으면 먼저 하지 않는다. 읽기·쓰기는 `kasaterm-cli memo`."),
+        Lang::En => format!("[Memos] The user has {count} memo(s) on the screen. Treat them as reference only, and do not start what they say unless asked. Read and write them with `kasaterm-cli memo`."),
+    };
+    for memo in memos.iter().take(SHOWN) {
+        let text = memo["text"].as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+        let short: String = text.chars().take(100).collect();
+        let more = if short.len() < text.len() { "…" } else { "" };
+        let alarm = memo["alarm"].as_str().map(|alarm| match lang {
+            Lang::Ko => format!(" (알림 {alarm})"),
+            Lang::En => format!(" (alarm {alarm})"),
+        }).unwrap_or_default();
+        out.push_str(&format!("\n- #{} {short}{more}{alarm}", memo["id"]));
+    }
+    if memos.len() > SHOWN {
+        let rest = memos.len() - SHOWN;
+        out.push_str(&match lang {
+            Lang::Ko => format!("\n- 그 밖에 {rest}개"),
+            Lang::En => format!("\n- and {rest} more"),
+        });
+    }
+    Some(out)
+}
+
+/// 지금 붙어 있는 메모로 지은 [`brief`].
+pub fn session_brief(lang: Lang) -> Option<String> {
+    let now = now_secs();
+    brief(&json!({ "memos": list().iter().map(|memo| row(memo, now)).collect::<Vec<_>>() }), lang)
+}
+
 fn patch_of(params: &Value) -> Result<Patch> {
     let text = |key: &str| params.get(key).and_then(Value::as_str).map(str::to_string);
     let alarm = match (params["leave"] == true, text("at")) {
@@ -531,5 +568,16 @@ mod tests {
         assert_eq!(store.memos[0].updated, memo.updated);
         assert!(store.update(memo.id, &Patch { color: Some("검정".into()), ..Default::default() }, &mac(), NOW).is_err());
         assert_eq!(store.update(memo.id, &Patch { color: Some("분홍".into()), ..Default::default() }, &mac(), NOW).unwrap().color, "pink");
+    }
+
+    #[test]
+    fn the_session_brief_is_short_and_silent_when_empty() {
+        assert_eq!(brief(&json!({"memos": []}), Lang::Ko), None);
+        let memos: Vec<Value> = (0..10).map(|id| json!({"id": id, "text": format!("줄\n{}", "가".repeat(300)), "alarm": "오늘 18:30"})).collect();
+        for (lang, alarm, end) in [(Lang::Ko, "… (알림 오늘 18:30)", "그 밖에 2개"), (Lang::En, "… (alarm 오늘 18:30)", "and 2 more")] {
+            let brief = brief(&json!({ "memos": &memos }), lang).unwrap();
+            assert_eq!(brief.lines().count(), 1 + 8 + 1, "{brief}");
+            assert!(brief.contains("- #0 줄 가") && brief.contains(alarm) && brief.ends_with(end));
+        }
     }
 }

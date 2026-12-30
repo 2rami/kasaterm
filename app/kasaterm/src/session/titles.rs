@@ -18,7 +18,7 @@ impl App {
     /// ★ **세션 이름이 이긴다.** 에이전트 칸의 이름은 그 하네스의 세션 이름 하나다(2026-11-18). 칸에 앞서 꽂힌
     /// 카사텀 제목(쪽지 `--title`·이전 버전의 개명·복원)이 있어도 덮는다 — 남겨 두면 칸 머리와 입력칸 이름이 갈린다.
     ///
-    /// 같은 꼬리에서 **ultracode 상태**도 함께 뽑는다(`ultra_verdict_in`). 두 사실이
+    /// 같은 꼬리에서 **ultracode 상태**도 함께 뽑는다(`kasa_socket::ultracode::last_mark`). 두 사실이
     /// 같은 파일의 같은 512KB 에 있어서, 따로 읽으면 같은 바이트를 두 번 읽는다.
     pub(crate) fn sync_session_titles(&mut self) {
         // transcript 꼬리를 읽는 일이라 프레임 박자로 돌 것이 아니다. rename 도
@@ -108,7 +108,7 @@ impl App {
             entry.mtime = mtime;
             // 이 세션을 처음 본 순간의 파일 크기가 기준선이다. 그 앞의 effort 마커는
             // **지난 실행**이 남긴 것이다 — 같은 jsonl 에 `--resume` 이 이어 쓰기
-            // 때문이다. 훅(ultracode-mark.py)은 프로세스 시작 시각으로 같은 선을
+            // 때문이다. 프롬프트 때의 판정은 프로세스 시작 시각으로 같은 선을
             // 긋는데, 앱은 자기가 이 세션을 언제 물었는지 아니 파일 크기로 곧장
             // 자를 수 있다.
             let baseline = *entry.baseline.get_or_insert(len);
@@ -122,7 +122,7 @@ impl App {
             {
                 // 마커가 없으면 이전 판정을 지운다 — 세션을 갈아탄 뒤라면 옛 상태를
                 // 물려받으면 안 된다. 마커가 있으면 그것이 훅 표식보다 최신이다.
-                entry.ultra = ultra_verdict_in(fresh);
+                entry.ultra = kasa_socket::ultracode::last_mark(fresh).map(|(_, on)| on);
             }
             // 꼬리 밖으로 밀려 안 보이는 것은 「이름이 없어졌다」가 아니다 — 대화가
             // 길어지면 옛 스탬프는 512KB 밖으로 나간다. 심어 둔 이름을 걷지 않는다.
@@ -324,9 +324,7 @@ pub(super) fn session_title_scan() -> &'static std::sync::Mutex<Option<Instant>>
     C.get_or_init(Default::default)
 }
 
-/// 복원이 `--effort ultracode` 로 되살린 pane 들. 훅의 argv 기준선과 같은 구실이다
-/// (`collab-hooks/ultracode-mark.py` 의 `_proc_start`) — 그쪽은 `ps` 로 argv 를 캐고
-/// 이쪽은 자기가 띄운 명령을 그냥 안다.
+/// 복원이 `--effort ultracode` 로 되살린 pane 들. 인자로 켠 것은 대화 기록에 표식을 남기지 않는다.
 pub(super) fn restored_ultracode() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
     static C: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
         std::sync::OnceLock::new();
@@ -357,36 +355,6 @@ fn generated_title(process: Option<String>, folder: Option<String>) -> Option<St
         (Some(program), Some(folder)) => Some(format!("{program} · {folder}")),
         (program, folder) => program.or(folder),
     }
-}
-
-/// 이 구간에서 **가장 뒤에 있는** effort 마커의 판정. 없으면 `None`.
-///
-/// ⚠️ **니들 셋과 last-wins 규칙은 `collab-hooks/ultracode-mark.py` 의 `NEEDLES` 와
-/// 같아야 한다.** 훅은 프롬프트를 보낼 때 돌고 이쪽은 앱이 훑는다 — 두 벌이 같은
-/// 사실을 다르게 읽으면 글로우와 저장이 갈리고, 한쪽만 고친 날 조용히 어긋난다.
-/// 훅이 python 이라 상수를 공유할 길이 없어 주석으로 못 박는다. 한쪽을 고치거든
-/// 다른 쪽도 같이.
-///
-/// `Set effort level to` 는 `/effort` 가 화면에 뱉는 줄이라 **ultracode 가 아닌 값도
-/// 잡아야 한다** — ultracode 에서 xhigh 로 내린 것도 이 줄로만 알 수 있다.
-pub(super) fn ultra_verdict_in(text: &str) -> Option<bool> {
-    const ENTER: &str = r#""type":"ultra_effort_enter""#;
-    const EXIT: &str = r#""type":"ultra_effort_exit""#;
-    const CMD: &str = r#""content":"<local-command-stdout>Set effort level to "#;
-    let mut best: Option<(usize, bool)> = None;
-    let mut take = |at: Option<usize>, on: bool| {
-        if let Some(i) = at {
-            if best.is_none_or(|(b, _)| i > b) {
-                best = Some((i, on));
-            }
-        }
-    };
-    take(text.rfind(ENTER), true);
-    take(text.rfind(EXIT), false);
-    if let Some(i) = text.rfind(CMD) {
-        take(Some(i), text[i + CMD.len()..].starts_with("ultracode"));
-    }
-    best.map(|(_, on)| on)
 }
 
 #[cfg(test)]

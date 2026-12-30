@@ -2733,7 +2733,7 @@ impl App {
     /// `KASATERM_AUTOULTRASCAN_MS` — `/effort` 로 켜고 **프롬프트 없이** 끄는 구간에서
     /// ultracode 가 살아남는지 잰다.
     ///
-    /// 훅(`collab-hooks/ultracode-mark.py`)은 UserPromptSubmit 이라 프롬프트가 있어야
+    /// 표식(`kasa_socket::ultracode`)은 프롬프트를 보낼 때 남기는 것이라 프롬프트가 있어야
     /// 돈다. 켜자마자 앱을 끄면 표식이 한 번도 안 써지고, 그러면 저장이 xhigh 로
     /// 굳어 다음 실행이 ultracode 를 잃는다 — 사용자가 두 번 물린 자리다. 앱이
     /// transcript 를 직접 훑는 경로가 그 구간을 메우는지 본다.

@@ -1,11 +1,10 @@
 //! GUI 없는 호스트(`kasa tui`)의 claude 훅 설치. 칸 안 claude 가 턴 경계·승인 대기·대화 기록
 //! 자리를 호스트에 알려야 보드의 학생 상태·done·summon 이 돈다.
 //!
-//! 훅 스크립트의 원본은 본판 `app/kasaterm/collab-hooks/` 다(본판은 앱 묶음에서 그 폴더를 직접
-//! 가리킨다). 여기서는 같은 파일을 묶어 shim 폴더에 풀어 쓴다 — cargo git 의존은 레포 전체를
-//! 받으므로 git rev 로 받는 kasalite 에서도 그대로 묶인다(LFS 아닌 글 파일들이다).
+//! 앱의 칸은 훅을 쓰지 않는다 — 연결 mod 와 앱의 `/claude-mod/hook` 이 그 일을 한다(docs/claude-mod-bridge.md). 그
+//! 창구가 없는 이 호스트만 `hooks/` 의 스크립트를 묶어 shim 폴더에 풀어 쓴다.
 //!
-//! 지금은 유닉스(bash)만이다. 윈도우 훅(Git bash·python 찾기)은 본판 설치기에만 있다.
+//! 유닉스(bash)만이다.
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +13,7 @@ use serde_json::json;
 
 macro_rules! hook {
     ($name:literal) => {
-        ($name, include_bytes!(concat!("../../../app/kasaterm/collab-hooks/", $name)).as_slice())
+        ($name, include_bytes!(concat!("../hooks/", $name)).as_slice())
     };
 }
 

@@ -22,7 +22,7 @@
 - `bootstrap.rs` — `main()` 이 창을 띄우기 전에 부르는 것: 패닉·stderr 로그, 물려받은 claude 표식 지우기(`CLAUDE_MARKER_ENV`), 라이트(`lite_mode`·`apply_lite_env`)·캡처 env·검증 실행 판정(`verification_run`), 엔진 호스트 정책(`install_pty_host_policy`), 자기설치(`install_pending`·`arm_self_install`), 끝난 태스크·빈 인박스 청소, 살아 있는 인스턴스 pid
 - `pane_shims.rs` — 칸 셸 PATH 앞에 놓는 shim 설치(`install_pane_shims`, 원자 교체 `write_shim`)·미리보기/`open`(Windows 는 칸 `BROWSER` 를 `kasaterm-open.exe` 로 — `kasa_socket::cli` 의 browser 멀티콜)/tmux/rust-analyzer shim·칸 env(`proxy_env`·`agent_name_suffix`·신원 도우미)·학생 shim(`install_student_shims`). 파일은 설정 폴더의 `runtime/kasaterm[-lite]-shim-<pid>`에 보관한다([수명·복구](pane-shims.md)). 하네스별 래퍼는 자식: `pane_shims/claude.rs`(claude 래퍼·협업 훅·연결 mod·계정 줄) · `pane_shims/codex.rs`(codex 래퍼·계정 파일·`codex_binary`) · `pane_shims/agy.rs`(agy 훅 래퍼)
 - `shell_edit.rs`·`shell_edit/zsh.zsh` — 일반 zsh 입력의 시각적 줄 이동·선택·삭제·클립보드와 프롬프트 검증. `pane_shims.rs`가 ZLE 위젯을 설치하고 `kasa-pty/state/shell_editor.rs`가 편집 준비·선택 표식을 읽는다. `input.rs`는 실제 셸이 편집을 소유할 때만 전용 키를 쓴다.
-- `spawn_env.rs` — 칸이 뜰 자리: 시작 cwd(`resolve_spawn_cwd`)·기본 셸·훅용 셸(`hook_shell_program`)·고를 수 있는 셸, 이 인스턴스의 소켓 경로(`resolve_kasaterm_socket_path`)와 HTTP 포트(`mcp_panel_port`)
+- `spawn_env.rs` — 칸이 뜰 자리: 시작 cwd(`resolve_spawn_cwd`)·기본 셸·Windows 래퍼용 셸(`hook_shell_program`)·고를 수 있는 셸, 이 인스턴스의 소켓 경로(`resolve_kasaterm_socket_path`)와 HTTP 포트(`mcp_panel_port`)
 - `shell_picker.rs` — Windows의 새 방·분할·탭에서 사용할 셸 선택과 입력 포커스. `session/save.rs`·`restore.rs`가 `PtySession::shell_program`을 탭별로 보존한다.
 - `crates/kasa-socket/src/agent_choice.rs` — 새 학생이 사용할 Claude·Codex 계정 비교와 섞어 부르기 차례(`Running` 칸 수). `agent.plan` RPC를 CLI 소환과 디스패처가 공유하며, 원격 소환은 도착 기기의 `/agents/plan`이 고른다.
 
@@ -103,7 +103,7 @@
 - 엔진·협업 크레이트(카사라이트·`kasa tui` 가 git rev 로 함께 쓴다, 설계 `docs/terminal-engine.md`):
   `kasa-screen`(셀·행·ScreenUpdate·ANSI·리플로우·칸 배치·웹 grid 프레임 `wire` — kasa-bridge 가 재수출) ·
   `kasa-collab`(보드 수집기 `board_service`·tell 장부 `tell_service`·칸 열쇠 `surface_keys`·기계 id `identity`·GUI 없는
-  호스트용 tell 전달 `delivery`·claude 훅 설치 `hooks`. 기기 명부·관문·원격 칸은 호스트가 `env::CollabEnv` 로 꽂는다 —
+  호스트용 tell 전달 `delivery`·GUI 없는 호스트의 claude 훅 설치 `hooks`. 기기 명부·관문·원격 칸은 호스트가 `env::CollabEnv` 로 꽂는다 —
   본판은 `kasa_http::install_collab_env`, 소비자는 kasa-collab을 직접 참조) · `kasa-agents`(대화 기록 읽기 · 설정·학생 드롭다운·폰이 쓰는 Claude 모델 목록 `claude_models` — CLI 초기화 응답에서 받는다) · `kasa-acp`(ACP 클라이언트 — 어댑터를 띄워 이벤트로 부린다, `docs/acp.md`) · `kasa-lua`(init.lua·`do` 스크립트의 Lua 런타임, `docs/lua.md`) ·
   `kasa-socket::cli`(`kasaterm-cli` 본체 — 바이너리와 `kasa tui` 멀티콜이 부른다)
 - `kasa-host` — 창 없는 카사텀(설계·소켓 계약 `docs/kasa-host.md`). `lib.rs`(세션 표·메서드) · `server.rs`(유닉스 소켓) ·
@@ -156,6 +156,7 @@
 - `kasa-wire/src/terminal_wire.rs` — PC 터미널 미러의 협상된 무손실 압축·64KiB 해제 상한. `http/socket.rs`가 보내고 `remote.rs`가 VT 파서 앞에서 푼다. 이전 버전 연결은 원문 바이트를 유지한다.
 - `kasa-device/src/access/claude_account/live_limits.rs` — Claude 사용량의 실시간 몫. 관측은 세 갈래다: 캡처 프록시(`kasa-students/src/proxy.rs`, 붙은 칸은 `proxy/held.rs` 의 곁 기록 `head`)가 `/v1/messages` 응답의 `anthropic-ratelimit-unified-*` 헤더를 Bearer 지문별로 남기고(경고선을 넘은 창만 실린다), 칸의 mod 측정(`claude_mod` 의 `usage`, 상태줄 `rate_limits` 와 같은 값)이 경고선 아래 5시간 창까지 그 칸이 프록시로 보낸 Bearer 에 묶이며, `peer_loop` 가 협업 판이 닿는 다른 기기와 `/claude-usage/live`(계정·조직 UUID 별, 토큰 없음)로 주고받는다 — 이 기기에서 새 관측을 보면 그 자리에서 밀고(POST), 15초마다 당겨 와(GET) 막 켜진 기기도 맞춘다. `/claude-usage`(`claude_account.rs`)는 같은 계정의 창마다 가장 새 관측을 `oauth/usage` 값에 덧입히고, 초기화 시각이 지난 창은 쓰지 않는다. 관측이 3분 안이면 상류 캐시를 5분으로 늘려 429 를 줄인다. 앱 폴러는 새 관측에 그 자리에서 깨어(`wait_dirty`) `?cached=1` 로 가진 값에 관측만 덧입혀 받아 다시 그린다 — 상류·토큰·키체인은 정기 조회 몫이다.
 - `kasa-students/src/claude_mod.rs` — claude 안에 실린 연결 mod(`collab-hooks/claude-mods/kasaterm-bridge`)가 loopback HTTP(`/claude-mod/*`)로 알린 사실의 저장소: 칸별 턴·압축·승인·질문·사용량·백그라운드·활동, 승인 요청 브로커(원격 결정·감사 기록), tell 받은편지함, 바뀐 순간의 상태줄(`status_overlay` — 엔진이 다시 그릴 때까지만). 사실은 그 칸에 지금 도는 claude 가 hello 를 보낸 그 pid 일 때만(`live`) 정본이다. 계약 `docs/claude-mod-bridge.md`
+- `kasa-http/src/http/claude_hooks.rs` — 연결 mod 가 넘긴 세션·프롬프트·도구 사건에 앱이 답하는 창구(`/claude-mod/hook`). 규칙은 `kasa-socket` 에 있다: 파일 잡기 `claims`, 패턴 뒤 옵션 `pkill`, 칸 명부 `roster`, ultracode 표식 `ultracode`
 - `tell_delivery.rs` — 안전한 tell 의 이 기기 배달: 대기열에서 칸을 골라 신원을 증명한 뒤 빈 입력창·쉬는 칸·3초 입력 없음을 확인해 붙여넣고 Enter(mod 칸도 같다). 한 칸에는 앞 쪽지가 받아들여진 뒤 하나씩. 계약 `docs/tell-protocol.md`
 - `agent_state.rs` — pane 상태의 **정본**: `AgentState`(Idle/Working/Compacting/Waiting/Error) 를 훅 턴 경계·기록 턴 경계·attention·명부(`agents --json`)·PTY 박동에서 `resolve` 하는 순수 함수 + `StateHub`(App.collab.hub, PtyBackend 와 Arc 공유, 250ms 메모). 헤더 바·사이드바·미니맵·보드·펫·스프라이트가 전부 이것을 읽는다. mod 칸은 `claude_mod::live` 가 정본이라 `resolve_module` 이 바로 판정하고 화면·기록 턴·명부·Enter 다리는 쉰다(`input.rs` 화면 스캔도 그 칸은 건너뛴다). **화면은 둘째 눈**(`ScreenSigns`: 살아 있는 스피너·승인 위젯·끊김 문구) — 정본(훅·기록·명부)이 없거나 어긋날 때만 판정을 바꾼다(조용한 열린 턴 6초 조기 닫기, 훅 죽었는데 도는 스피너, 훅 없는 하네스, 승인 위젯, 끊김). 화면으로 정본을 **대체**하지 마라. Codex의 기록된 열린 턴은 압축·도구 대기 중 출력 공백으로 닫지 않고, 완료·중단 기록과 하네스 종료를 따른다. 닫힌 턴도 남은 스피너 프레임으로 다시 열지 않는다. OSC 7501 보고가 있으면 그 뜻이 먼저다(`resolve_reported`) — 단 Claude Code 는 배경 작업을 연 턴을 닫아도 루트를 working 으로 두고 작업을 자식 기록으로 달아, 자식이 돌고 훅·기록·mod 가 턴이 닫혔다고 하면 쉼(점선)으로 본다
 - `board_digest.rs` — 모든 기기 보드 스냅샷(`collab.snapshot`)의 요약: 사람 차례·하는 중·끝 수와 사람을 기다리는 학생. 사이드바 학생 줄·상태 피드(`overlay.json`)가 쓴다. 보드 판은 걷었다(나쵸 대화·작업은 나쵸 독립 앱)

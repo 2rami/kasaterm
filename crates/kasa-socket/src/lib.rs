@@ -35,9 +35,11 @@ pub mod backend;
 pub mod app_control;
 pub mod agent_choice;
 pub mod board;
+pub mod claims;
 pub mod claude_trust;
 pub mod methods;
 pub mod peers;
+pub mod pkill;
 pub mod protocol;
 pub mod server;
 pub mod sessions;
@@ -45,10 +47,12 @@ pub mod session_storage;
 pub mod shared_rooms;
 /// 재시작 복원 도우미 `kasaterm-cli resume-exec` — 소유자 전용 표를 읽고 지운 뒤 argv 그대로 exec.
 pub mod resume_exec;
+pub mod roster;
 /// 칸에 쳐 넣는 명령 줄을 그 칸 셸(POSIX·fish·PowerShell·cmd) 문법으로.
 pub mod shell_line;
 pub mod ssh_host;
 pub mod transport;
+pub mod ultracode;
 pub mod transfer;
 pub mod tell;
 /// Windows 소유자 전용 저장소(tell 장부·관문 보관함) — Unix 0700/0600 의 대응.
@@ -88,6 +92,13 @@ pub fn home_dir() -> Option<std::path::PathBuf> {
         .map(std::path::PathBuf::from)
 }
 
+
+/// 닫혀서 되살리기를 기다리는 칸의 표식 파일. 있으면 그 칸은 새 일을 받지 않는다.
+pub fn closing_marker(pane: &str) -> Option<std::path::PathBuf> {
+    let id = pane.strip_prefix('%').filter(|id| !id.is_empty() && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)))?;
+    let socket = std::env::var("KASATERM_SOCKET_PATH").ok()?;
+    Some(std::path::PathBuf::from(format!("{socket}.closing")).join(id))
+}
 
 /// collab 마커·메시지 루트. unix 는 `/tmp/kasaterm-collab` 리터럴 유지 — sh 훅·
 /// statusline 등 스크립트가 같은 리터럴을 참조한다. Windows 는 `%TEMP%` 기준 —

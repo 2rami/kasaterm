@@ -190,6 +190,7 @@ pub(crate) fn install_pane_shims(lite: bool) {
     // 이미지 출력이 화면을 바꾸지 않도록 셸에서는 Kitty를, 명시적 탭 요청만 미리보기를 쓴다.
     install_preview_shims(&shim_dir);
     install_open_shim(&shim_dir);
+    install_pkill_shims(&shim_dir);
     // Stage a `claude` wrapper that injects the collab hooks session-scoped
     // (`--settings`) so ~/.claude/settings.json is never modified.
     install_claude_hook_shim(&shim_dir);
@@ -542,6 +543,25 @@ exec /usr/bin/open "$@"
 "##;
     if let Err(e) = write_shim(&shim_dir.join("open"), body) {
         eprintln!("[shim] write open failed: {e}");
+    }
+}
+
+/// 패턴 뒤에 옵션을 단 macOS `pkill`·`pgrep` 은 옆 칸 에이전트까지 모두 잡는다(`kasa_socket::pkill`). 명령 자리에서
+/// 막으므로 어느 에이전트든, 사람이 쳐도 같다. 검사가 못 돌면 진짜를 그대로 부른다.
+fn install_pkill_shims(shim_dir: &std::path::Path) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    for tool in ["pkill", "pgrep"] {
+        let body = format!(
+            "#!/bin/sh\n\
+             \"$(dirname \"$0\")/kasaterm-cli\" pkill-check {tool} \"$@\"\n\
+             [ $? -eq 65 ] && exit 2\n\
+             exec /usr/bin/{tool} \"$@\"\n"
+        );
+        if let Err(e) = write_shim(&shim_dir.join(tool), body) {
+            eprintln!("[shim] write {tool} failed: {e}");
+        }
     }
 }
 
@@ -963,6 +983,26 @@ mod tests {
                 assert_eq!(std::fs::read_to_string(dir.join("kasapane").join(file)).unwrap(), text, "{lang:?}: {file}");
             }
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 막는 부름은 진짜 `pgrep` 에 닿지 않고, 검사 명령이 없으면 평소처럼 돈다.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_pane_pkill_refuses_options_after_the_pattern_only() {
+        let dir = std::env::temp_dir().join(format!("kt-pkill-shim-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        install_pkill_shims(&dir);
+        let run = |args: &[&str]| std::process::Command::new(dir.join("pgrep")).args(args).output().unwrap();
+        let me = std::process::id().to_string();
+        let own = ["-P", me.as_str(), "-f", "pkill-shim-nothing"];
+        assert_eq!(run(&own).status.code(), Some(1), "검사 명령이 없어도 진짜 pgrep 의 「없음」이 나온다");
+        write_shim(&dir.join("kasaterm-cli"), "#!/bin/sh\necho \"$*\" >&2\nexit 65\n").unwrap();
+        let refused = run(&["-f", "x", "-n"]);
+        assert_eq!(refused.status.code(), Some(2));
+        assert_eq!(String::from_utf8_lossy(&refused.stderr).trim(), "pkill-check pgrep -f x -n");
+        write_shim(&dir.join("kasaterm-cli"), "#!/bin/sh\nexit 0\n").unwrap();
+        assert_eq!(run(&own).status.code(), Some(1));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

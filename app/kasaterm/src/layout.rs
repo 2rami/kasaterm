@@ -2665,69 +2665,13 @@ impl App {
                 let _ = std::fs::remove_file(p.join(format!("god-nudged-{target}")));
             }
         }
-        if !crate::verification_run() { Self::archive_roster_pane(target); }
-    }
-    /// Mark a closed pane's roster entries `archived=true` (munder 차용, ②a) so
-    /// `roster_recovery` stops offering a deliberately-closed worker for resume.
-    /// Sweeps every cwd roster file (pane numbers are unique across rooms) and
-    /// uses the same `.lock` flock discipline as the bind hook's Python RMW —
-    /// so we reuse that exact path by shelling out (best-effort, detached: close
-    /// is interactive and rare, and archiving is advisory). A resume re-binds
-    /// the pane fresh, which drops `archived` again (④).
-    fn archive_roster_pane(target: &str) {
-        // lite 는 명부가 없다 — 보관할 것도, 띄울 python 도 없다.
-        if crate::lite_mode() {
-            return;
-        }
-        const SCRIPT: &str = r#"
-import sys, os, json, glob
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
-pane = sys.argv[1]
-d = os.path.expanduser('~/.config/kasaterm/agent-roster')
-for p in glob.glob(os.path.join(d, '*.json')):
-    lf = open(p + '.lock', 'w')
-    if fcntl is not None:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-    try:
-        try:
-            roster = json.load(open(p))
-            if not isinstance(roster, dict):
-                continue
-        except Exception:
-            continue
-        v = roster.get(pane)
-        if not isinstance(v, dict) or v.get('archived'):
-            continue
-        v['archived'] = True
-        tmp = p + '.tmp'
-        json.dump(roster, open(tmp, 'w'), ensure_ascii=False)
-        os.replace(tmp, p)
-    finally:
-        if fcntl is not None:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
-        lf.close()
-"#;
-        let Some(py) = crate::python3_program() else {
-            return;
-        };
-        let child = crate::proc::command(py)
-            .arg("-X")
-            .arg("utf8")
-            .arg("-c")
-            .arg(SCRIPT)
-            .arg(target)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        // 거두지 않으면 닫은 pane 마다 python 좀비가 앱이 끝날 때까지 남는다(실측).
-        // GUI 스레드는 기다리지 않는다 — 딴 스레드가 wait 만 한다.
-        if let Ok(mut child) = child {
+        // 일부러 닫은 칸을 복구 목록에서 뺀다. 다른 칸의 기록을 기다릴 수 있어 GUI 스레드에서 하지 않는다. lite 는 명부가 없다.
+        if !crate::verification_run() && !crate::lite_mode() {
+            let pane = target.to_string();
             std::thread::spawn(move || {
-                let _ = child.wait();
+                if let Err(error) = kasa_socket::roster::archive(&pane) {
+                    eprintln!("[roster] {pane} 을 닫힌 칸으로 못 적음: {error:#}");
+                }
             });
         }
     }

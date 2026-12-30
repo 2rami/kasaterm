@@ -14,3 +14,21 @@ pub fn no_window_command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process:
     }
     c
 }
+
+/// 자식이 `limit` 안에 끝났을 때만 그 출력. 느린 디스크·잠긴 git 이 부른 쪽을 붙들지 않게 넘으면 끝낸다.
+/// 출력이 파이프 버퍼(64KB)보다 작은 명령에만 쓴다.
+pub fn output_within(mut command: std::process::Command, limit: std::time::Duration) -> Option<std::process::Output> {
+    let mut child = command.stdout(std::process::Stdio::piped()).spawn().ok()?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return child.wait_with_output().ok(),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(4)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}

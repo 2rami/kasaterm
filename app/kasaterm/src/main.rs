@@ -260,7 +260,7 @@ use bootstrap::{
 use bootstrap::CLAUDE_MARKER_ENV;
 use pane_shims::{
     agent_name_suffix, codex_binary, install_claude_hook_shim, install_codex_shim,
-    install_pane_shims, install_student_shims, proxy_env, python3_program,
+    install_pane_shims, install_student_shims, proxy_env,
     write_codex_account_file,
 };
 use session::remap_window_index;

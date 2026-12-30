@@ -8,6 +8,7 @@ function engine(on: On, submitted: string[] = []) {
   on('session.start', ($, e) => ({ cwd: e.cwd }))
   on('session.version', () => ({ value: { version: '2.1.287', base: '2.1.287', builtAt: '' } }))
   on('session.cwd', () => ({ value: '/repo' }))
+  on('session.info', () => ({ value: { transcriptPath: '/p/sess-1.jsonl' } as never }))
   on('session.usage', () => ({ value: { startedAt: 0, context: { window: 200000 }, rateLimits: [] } }))
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('turn.complete', ($, e) => ({ text: e.answer }))
@@ -20,7 +21,7 @@ function engine(on: On, submitted: string[] = []) {
 }
 
 // 앱 자리 — mod 가 부르는 env·pid·HTTP 를 받아 적고, 경로마다 정해 둔 답을 준다.
-type Os = { env?: Record<string, string>; runs?: unknown[]; pid?: string; sets?: string[] }
+type Os = { env?: Record<string, string>; runs?: unknown[]; pid?: string; gone?: boolean }
 
 function host(on: On, answers: Record<string, unknown[]> = {}, submitted: string[] = [], os: Os = {}) {
   const sent: Sent[] = []
@@ -31,10 +32,6 @@ function host(on: On, answers: Record<string, unknown[]> = {}, submitted: string
     if (os.env && e.name in os.env) return { value: os.env[e.name] }
     return next(e)
   })
-  on('env.set', ($, e) => {
-    os.sets?.push(e.name)
-    return { value: undefined }
-  })
   on('process.run', ($, e) => {
     os.runs?.push(e.argv)
     const stdout = os.pid ?? '4242\n'
@@ -43,6 +40,7 @@ function host(on: On, answers: Record<string, unknown[]> = {}, submitted: string
   on('session.id', () => ({ value: 'sess-1' }))
   on('agent.list', () => ({ value: [] }))
   on('http.fetch', ($, e) => {
+    if (os.gone) throw new Error('connection refused')
     const body = e.init?.body ? (JSON.parse(e.init.body) as Record<string, unknown>) : null
     sent.push({ url: e.url, body })
     const path = new URL(e.url).pathname
@@ -71,26 +69,67 @@ test('session start says hello with the pane, the session and the claude pid', a
   await settle()
   const hello = sent.find(s => s.url === 'http://127.0.0.1:4321/claude-mod/event')
   expect(hello?.body).toMatchObject({ v: 1, surface: '%9', session: 'sess-1' })
-  expect(events(sent)[0]).toMatchObject({ kind: 'hello', pid: 4242, mod: '0.1.0' })
+  expect(events(sent)[0]).toMatchObject({ kind: 'hello', pid: 4242, mod: '0.2.0' })
 })
 
 test('on Windows the claude pid comes from the pane CLI, not sh $PPID', async ($, on) => {
   const runs: unknown[] = []
-  const sets: string[] = []
-  const sent = host(on, {}, [], { env: { OS: 'Windows_NT', KASATERM_TMUX_SHIM_DIR: 'C:\\shim' }, runs, sets })
+  const sent = host(on, {}, [], { env: { OS: 'Windows_NT', KASATERM_TMUX_SHIM_DIR: 'C:\\shim' }, runs })
   await $.session.start(START)
   await settle()
   expect(runs[0]).toEqual(['C:\\shim\\kasaterm-cli.exe', 'parent-pid'])
   expect(events(sent)[0]).toMatchObject({ kind: 'hello', pid: 4242 })
-  expect(sets).toContain('KASATERM_MOD_BRIDGE')
 })
 
-test('without a known claude pid the old status hooks keep running', async ($, on) => {
-  const sets: string[] = []
-  host(on, {}, [], { pid: '1\n', sets })
+const asked = (sent: Sent[]) => sent.filter(s => s.url.endsWith('/claude-mod/hook')).map(s => s.body)
+
+test('an edit the app refuses never reaches the file', async ($, on) => {
+  const sent = host(on, { '/claude-mod/hook': [{ deny: '시오(%9)이 잡고 있어요' }, {}] })
   await $.session.start(START)
+  const edit = { tool: 'Edit', tool_use_id: 't1', file_path: '/repo/a.rs', old_string: 'a', new_string: 'b' } as const
+  expect(await $.tool.call(edit)).toMatchObject({ deny: '시오(%9)이 잡고 있어요' })
+  expect(await $.tool.call(edit)).toMatchObject({ result: 'ok' })
+  expect(asked(sent)[0]).toMatchObject({
+    surface: '%9',
+    pid: 4242,
+    input: { hook_event_name: 'PreToolUse', tool_name: 'Edit', session_id: 'sess-1', cwd: '/repo', tool_input: { file_path: '/repo/a.rs' } },
+  })
   await settle()
-  expect(sets).not.toContain('KASATERM_MOD_BRIDGE')
+  expect(events(sent).filter(e => e.kind === 'tool')).toHaveLength(2)
+})
+
+test('reading tools are not held up by a question to the app', async ($, on) => {
+  const sent = host(on)
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Read', tool_use_id: 't1', file_path: '/repo/a.rs' })
+  expect(asked(sent)).toHaveLength(0)
+})
+
+test('an app that is gone lets the work go on', async ($, on) => {
+  host(on, {}, [], { gone: true })
+  await $.session.start(START)
+  expect(await $.tool.call({ tool: 'Bash', tool_use_id: 't1', command: 'ls' })).toMatchObject({ result: 'ok' })
+})
+
+test('what the app adds to a prompt joins what other hooks added', async ($, on) => {
+  host(on, { '/claude-mod/hook': [{ additionalContext: ['보낸 이: 키리'], sessionTitle: '지금 일' }] })
+  on('classic.UserPromptSubmit', () => ({ additionalContext: ['다른 훅'] }))
+  const result = await $.classic.UserPromptSubmit({ prompt: '안녕' })
+  expect(result).toMatchObject({ additionalContext: ['다른 훅', '보낸 이: 키리'], sessionTitle: '지금 일' })
+})
+
+test('a closed pane takes no new prompt', async ($, on) => {
+  host(on, { '/claude-mod/hook': [{ preventContinuation: true, stopReason: '이 칸은 닫혔어요' }] })
+  on('classic.UserPromptSubmit', () => ({}))
+  expect(await $.classic.UserPromptSubmit({ prompt: '안녕' })).toMatchObject({ preventContinuation: true, stopReason: '이 칸은 닫혔어요' })
+})
+
+test('a background job never speaks for its parent pane', async ($, on) => {
+  const sent = host(on, {}, [], { env: { CLAUDE_JOB_DIR: '/tmp/job' } })
+  await $.session.start(START)
+  await $.tool.call({ tool: 'Bash', tool_use_id: 't1', command: 'ls' })
+  await settle()
+  expect(sent).toHaveLength(0)
 })
 
 test('a turn reports its start and end in order', async ($, on) => {

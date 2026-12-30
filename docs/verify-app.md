@@ -233,9 +233,8 @@ GUI의 `repersona_pane`이 그 칸의 기존 sid를 수동 선택으로 기록�
 4. 응답 이름과 `/term/panes`의 신원을 확인하고, 검증 전후 본판 `manual_characters.json`이 바뀌지 않았는지 확인한다.
    이름이 안 보이면 원본의 바인딩·하네스 판정을 먼저 조사한다. 미러에 따로 학생을 재배정하지 않는다.
 
-일반 `claude`·`codex` 래퍼의 정체성 요청도 `/agent-identity`를 쓰지만, 이것이 실행되는 모든 훅의 격리를 보증하지는 않는다.
-특히 저장소 원본 `collab-hooks/kasaterm-bind-transcript.sh`는 HOME의 `agent-roster/`와 `/tmp`의 bind 마커에 직접 쓴다.
-위 가짜 하네스 픽스처에는 그 셸 훅 전체를 실행하지 말고 3번의 CLI 바인딩만 쓴다.
+일반 `claude`·`codex` 래퍼의 정체성 요청도 `/agent-identity`를 쓴다. 칸 명부(`agent-roster/`)와 파일 잡기(`claims.json`)는
+`KASATERM_COLLAB_ROOT` 아래에 쓴다.
 
 ## 배경 방 배치 동기화 리그
 

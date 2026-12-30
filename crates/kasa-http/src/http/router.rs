@@ -224,6 +224,7 @@ pub fn spawn_http_server_at(
                     .route("/net/tcp", get(kasa_remote::netfwd::tcp_ws_handler))
                     .route("/term/blocks", get(kasa_git::shell_blocks::term_blocks_get))
                     .merge(kasa_students::claude_mod::routes())
+                    .merge(claude_hooks::routes(&backend))
                     .route("/browser/resolve-localhost", post(kasa_browser::route::resolve_handler))
                     // 채팅 소스: 캡처 프록시가 모은 pane 대화(turns + 진행 중 streaming).
                     .route(

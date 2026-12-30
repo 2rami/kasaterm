@@ -3493,11 +3493,11 @@ impl Backend for PtyBackend {
                     Some(sid) => sid,
                     None => {
                         // 새로 뜬 claude 는 argv 에 세션이 없다(`--resume` 없이 시작). 그 세션은 claude
-                        // 자신이 SessionStart 훅으로 이 pane 에 결속해 둔 기록 파일이다 — 보드 주소의
+                        // 자신이 시작하며 이 pane 에 결속해 둔 기록 파일이다 — 보드 주소의
                         // session_id 도 같은 자리에서 온다. 그것마저 없으면 보류한다(2026-09-17:
                         // 새로 띄운 니지에게 tell 이 「session unavailable」로 영영 안 닿았다).
                         let cwd = pid_cwd(shell);
-                        let declared = cwd.as_deref().and_then(|cwd| roster_transcript(surface, cwd))
+                        let declared = cwd.as_deref().and_then(|cwd| jsonl_for_session(cwd, &kasa_socket::roster::session(surface, cwd)?))
                             .or_else(|| self.bound.lock().unwrap().get(surface).cloned())
                             .filter(|path| path.exists());
                         declared.as_ref().and_then(|p| p.file_stem()).and_then(|s| s.to_str())
@@ -8716,10 +8716,9 @@ fn scan_codex_sessions(root: &std::path::Path, sid: &str) -> Option<std::path::P
 fn discover_transcript(pane_id: &str, shell_pid: u32) -> Option<std::path::PathBuf> {
     claude_child_pid(shell_pid)?; // claude 자식 없으면 아직 claude 아님 — bind 안 함
     let cwd = pid_cwd(shell_pid)?;
-    // 1순위: bind-transcript 훅이 기록한 agent-roster(pane↔session, 정확). 훅이
-    // 자기 transcript_path 를 보고하므로 공유 cwd 추측이 필요 없는 진짜 정답.
-    // 소켓 bind 가 (타이밍 등으로) 씹혀도 이 파일은 남아 자가복구된다.
-    if let Some(path) = roster_transcript(pane_id, &cwd) {
+    // 1순위: 세션이 시작할 때 적어 둔 칸 명부(pane↔session, 정확) — 공유 cwd 추측이 필요 없는 진짜 정답이다. 연결은 앱의
+    // 기억에만 있어, 앱을 다시 켠 뒤 떠 있는 claude 는 이것으로 되찾는다.
+    if let Some(path) = kasa_socket::roster::session(pane_id, &cwd).and_then(|session| jsonl_for_session(&cwd, &session)) {
         return Some(path);
     }
     // 2순위: argv 의 session id(exact) — --resume/--session-id claude.
@@ -8744,32 +8743,6 @@ fn discover_transcript(pane_id: &str, shell_pid: u32) -> Option<std::path::PathB
         return recent.pop();
     }
     None
-}
-
-/// bind-transcript 훅이 `~/.config/kasaterm/agent-roster/<slug(cwd)>.json` 에
-/// 기록한 pane↔session 매핑에서 이 pane 의 transcript 경로를 읽는다(정확·hook
-/// authoritative). `archived`(죽은 세션) 는 무시, 파일이 실제 존재할 때만 반환.
-fn roster_transcript(pane_id: &str, cwd: &std::path::Path) -> Option<std::path::PathBuf> {
-    let slug = cwd.to_string_lossy().replace(['/', '.'], "-");
-    // 격리 인스턴스(lite·검증 리그)는 자기 collab root 를 본다. 본판 것을 읽으면 같은
-    // cwd 의 같은 pane 번호(`%2`)가 남의 세션에 결합해 글리프가 남의 것을 보고
-    // session.json 에 남의 sid 가 실린다.
-    let roster = kasa_socket::isolated_collab_root()
-        .or_else(|| kasa_socket::home_dir().map(|h| h.join(".config/kasaterm")))?
-        .join("agent-roster")
-        .join(format!("{slug}.json"));
-    let v: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&roster).ok()?).ok()?;
-    let entry = v.get(pane_id)?;
-    if entry
-        .get("archived")
-        .and_then(|a| a.as_bool())
-        .unwrap_or(false)
-    {
-        return None;
-    }
-    let session = entry.get("session_id").and_then(|s| s.as_str())?;
-    jsonl_for_session(cwd, session)
 }
 
 /// `session` 의 transcript 경로. cwd 로 만든 폴더를 먼저 보고, 없으면 projects

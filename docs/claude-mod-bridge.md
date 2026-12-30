@@ -38,9 +38,8 @@ mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구
   mod 없이 다시 뜬 claude 의 칸에 지난 mod 의 사실이 남아 판정을 쥐지 않게 한다.
   mod 엔진엔 pid 를 묻는 길이 없어 자식을 하나 띄워 그 부모 pid 를 읽는다 — macOS 는 `/bin/sh -c 'echo $PPID'`,
   Windows 는 칸 셰임 폴더의 `kasaterm-cli parent-pid`(Git Bash sh 의 `$PPID` 는 Windows 부모를 몰라 1 이다).
-- **옛 훅 쉬기**: mod 는 claude pid 를 안 뒤에 `KASATERM_MOD_BRIDGE=1` 을 claude 프로세스 env 에 건다. 그 claude 가 낳는
-  settings 훅이 물려받아, 같은 일을 하던 `kasaterm-agent-status.sh`(도구 호출마다 돌던 백그라운드 추적)가 쉰다. pid 를
-  모르면 걸지 않는다 — 앱이 정본으로 못 치는 mod 가 옛 훅까지 끄면 도구 박동이 통째로 끊긴다(2026-10-23 Windows 칸 전부).
+- **훅은 없다**: 칸의 claude 는 settings 훅 없이 뜬다(2026-12-30). 훅이 하던 일은 아래 「사건에 답하기」가 한다. mod 를 못 싣는 이전
+  claude 는 상태를 기록과 화면으로 읽는 길만 남고, 막기와 덧붙이기는 없다.
 
 - **상태**: mod 칸의 판정은 `agent_state::resolve_module` 이 한다 — 승인 > 질문 > 압축 > 턴 > 오류 > 쉼. 엔진은 사람이 승인
   창에 답한 순간을 알리지 않으므로, 요청이 열린 뒤 그 칸에 사람이 무언가를 누르면(휠·호버 제외) 답한 것으로 본다.
@@ -83,6 +82,34 @@ mod 는 `app/kasaterm/collab-hooks/claude-mods/kasaterm-bridge/`, 앱 쪽 입구
   프로세스·포트가 바뀌면 1초 안에 답한다. 신원은 원격 Git 창구(`/term/gitcol`)와 같이 기계 id·칸·surface_key 로 확인하고 거울 칸이면 거절한다.
   답 `{schema, ok, seq, card}` 의 `card` 는 칸 종류·셸·셸 위 프로그램·폴더·모델·추론 강도·위 mod 사실·그 칸 프로세스
   트리의 listen 포트다. 옛 원본(404)·이전 버전(`update_needed`)은 카드에 까닭을 적고 드물게 다시 묻는다.
+
+## 사건에 답하기 — `POST /claude-mod/hook`
+
+mod 가 엔진 사건을 훅 입력 형식 그대로 넘기고, 앱이 막을 까닭이나 덧붙일 말을 준다. 코드는 `kasa-http/src/http/claude_hooks.rs`.
+사건마다 셸·파이썬을 띄우던 훅을 대신한다.
+
+```json
+{ "surface": "%10", "pid": 4242, "input": { "hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": { … }, … } }
+```
+
+답은 엔진의 훅 결과와 같은 이름이다: `additionalContext`·`sessionTitle`·`preventContinuation`·`stopReason`, 도구 호출이면 `deny`. 빈 답은
+「그대로 진행」이다. mod 는 3초 안에 못 받으면 그대로 진행한다 — 앱이 꺼졌거나 느려도 claude 를 멈추지 않는다.
+
+| 사건 | 앱이 하는 일 |
+|---|---|
+| `SessionStart` | 칸에 대화를 잇고 칸 명부(`kasa_socket::roster`)에 적는다. 붙여 둔 메모와, 백그라운드로 갈라지며 잃은 말투를 싣는다 |
+| `UserPromptSubmit` | 턴 시작. tell 의 「지금 일」로 세션 이름을 맞추고, 다른 세션이 보낸 말이면 캐릭터 이름을 풀어 준다. 닫힌 칸이면 멈춘다 |
+| 도구 호출 직전 | 다른 칸이 고치고 커밋하지 않은 파일(`kasa_socket::claims`), 패턴 뒤 옵션이 붙은 `pkill`(`kasa_socket::pkill`), 닫힌 칸으로 보내는 `SendMessage` 를 막는다 |
+| `PostToolUse` | `ListAgents` 뒤에 캐릭터 표를 붙이고, `SendUserFile` 의 그림을 대화 보기용으로 적는다 |
+| `PreCompact`·`Stop`·`Notification` | 압축 시작·턴 끝·사람을 기다리는 까닭 |
+
+- 도구는 파일을 고치는 넷과 `Bash`·`SendMessage` 만 묻는다. 읽는 도구는 묻지 않아 늦어지지 않는다. `Write` 의 본문은 보내지 않는다.
+- 칸의 claude 가 Bash 로 띄운 `claude -p` 와 백그라운드 작업(`CLAUDE_JOB_DIR`)의 사건으로는 칸의 대화·턴을 바꾸지 않는다.
+- 말은 앱의 「언어」를 따른다(한국어·영어).
+- `pkill`·`pgrep` 은 칸의 PATH 앞에서도 감싼다(`pane_shims::install_pkill_shims`). Codex 나 사람이 쳐도 막힌다. 다른 맥으로 보내는
+  `ssh 기기 'pkill …'` 은 거기서 안 보여 위 창구가 명령 글로 본다.
+- 잡은 파일을 넘길 때는 그 칸에서 `kasaterm-cli release [파일…]` 이다.
+- GUI 없는 호스트(`kasa tui`)에는 이 창구가 없어 `crates/kasa-collab/hooks/` 의 훅을 그대로 쓴다.
 
 ## 권한 요청 — 원격 승인 계약
 

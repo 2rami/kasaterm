@@ -383,6 +383,20 @@ async fn pane_session_handler(
     ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], body)
 }
 
+/// 이 대화의 캐릭터 말투 — 실행 인자로 실은 말투를 잃은 세션에 다시 싣는 글.
+pub(super) fn persona_note(sid: &str) -> Option<String> {
+    // 「말투」 토글을 여기서도 본다 — 실행 인자만 막으면 이 길로 그대로 새어 들어간다.
+    if sid.is_empty() || !kasa_characters::character::persona_enabled() {
+        return None;
+    }
+    // 활성 명부에 없는 이름(다른 테마에서 고른 캐릭터)도 합집합으로 찾는다 — 활성만 보면 얼굴은 있는데 말투만 없는 칸이 된다.
+    let name = kasa_characters::character::session_character(sid)?;
+    let persona = kasa_characters::character::characters_json()
+        .and_then(|c| kasa_characters::character::persona_for(&c, &name))
+        .or_else(|| kasa_characters::character::persona_for_any(&name))?;
+    Some(format!("[페르소나 유지] {persona}"))
+}
+
 /// `GET /persona?sid=<uuid>` — 그 세션에 바인딩된 학생의 persona(플레인 텍스트).
 /// detach 포크는 데몬이 argv 를 재구성하며 --append-system-prompt 가 유실되고, env
 /// persona 는 데몬 env(데몬을 낳은 옛 pane 고정)라 계보가 틀리다 — SessionStart 훅이
@@ -392,26 +406,7 @@ async fn persona_handler(
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> impl IntoResponse {
     let sid = params.get("sid").map(|s| s.as_str()).unwrap_or("");
-    // ⚠️ 「말투」 토글을 여기서도 본다. shim 의 `--append-system-prompt` 만 막으면
-    // **이 재주입 경로로 그대로 새어 들어간다** — 토글을 꺼도 말투가 계속 붙던 것이
-    // 그 때문이다(사용자 2026-08-25 "토글꺼도 적용안되던데").
-    let body = if sid.is_empty() {
-        String::new()
-    } else if !kasa_characters::character::persona_enabled() {
-        String::new()
-    } else {
-        // 활성 명부에 없는 이름(다른 테마 팩에서 고른 학생)도 합집합으로 찾는다 —
-        // 활성만 보면 그 학생의 resume 부팅에 빈 답이 가서 shim 이 spawn 때의 말투를
-        // 빈 것으로 덮고, 얼굴은 있는데 말투만 없는 pane 이 된다(2026-09-09).
-        kasa_characters::character::session_character(sid)
-            .and_then(|name| {
-                kasa_characters::character::characters_json()
-                    .and_then(|c| kasa_characters::character::persona_for(&c, &name))
-                    .or_else(|| kasa_characters::character::persona_for_any(&name))
-            })
-            .map(|p| format!("[페르소나 유지] {p}"))
-            .unwrap_or_default()
-    };
+    let body = persona_note(sid).unwrap_or_default();
     ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")], body)
 }
 

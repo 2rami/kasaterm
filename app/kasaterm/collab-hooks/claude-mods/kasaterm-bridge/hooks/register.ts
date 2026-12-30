@@ -1,11 +1,15 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
+  FOLLOWED,
+  GUARDED,
   activityLabel,
   askKey,
   clip,
+  guardedInput,
   launchedTask,
   mergeTasks,
+  merged,
   permissionPreview,
   running,
   stopTasks,
@@ -14,7 +18,7 @@ import {
 } from './bridge'
 import type { BridgeEvent, Task } from './bridge'
 
-const MOD_VERSION = '0.1.0'
+const MOD_VERSION = '0.2.0'
 const QUEUE_CAP = 500
 // 긴 폴링 한 번의 한도(앱이 이보다 오래 쥐지 않는다). 승인 요청은 앱의 만료(10분)를 넘겨 다시 열지 않는다.
 const POLL_WAIT_MS = 20000
@@ -24,7 +28,19 @@ const RESULT_CAP = 600
 // 보낸 쪽지가 버려졌다는 한 줄 — 칸을 보는 사람이 놓치지 않을 만큼 둔다. 포인터를 올리면 더 머문다.
 const NOTICE_TOAST_MS = 20000
 
+// 앱이 이보다 늦으면 그대로 진행한다 — 앱의 사정으로 claude 를 멈추지 않는다.
+const ANSWER_MS = 3000
+
 type Ask = { id: string; tool: string; agent?: string }
+
+// 사건마다 앱이 주는 답 — 엔진의 훅 결과와 같은 이름이다. `deny` 만 도구 호출의 것이다.
+type Answer = {
+  additionalContext?: string[]
+  sessionTitle?: string
+  preventContinuation?: true
+  stopReason?: string
+  deny?: string
+}
 
 // 모듈 변수는 다시 실릴 때 처음으로 돌아간다 — 정본은 앱이 쥐고, 여기는 보낼 줄과 지금 일의 짐작만 쥔다.
 const io = {
@@ -32,6 +48,8 @@ const io = {
   surface: '',
   session: '',
   pid: 0,
+  // 앱이 있는 칸인지와 pid 를 아는 때 — 세션 시작 사건이 인사보다 먼저 온다.
+  ready: undefined as Promise<void> | undefined,
   queue: [] as BridgeEvent[],
   flushing: false,
   turnOpen: false,
@@ -103,17 +121,42 @@ async function hello($: EngineInterface) {
   await reportTasks($)
 }
 
-async function boot($: EngineInterface) {
+async function find($: EngineInterface) {
   const port = await $.env.get('KASASPACE_MCP_PORT')
   const surface = await $.env.get('KASATERM_PANE_ID')
-  if (!port || !surface || !/^\d+$/.test(port)) return
-  io.base = `http://127.0.0.1:${port}`
-  io.surface = surface
+  // 백그라운드 작업은 부모 칸의 env 를 물려받는다 — 그 칸인 척하면 부모의 대화와 상태를 덮는다.
+  const job = await $.env.get('CLAUDE_JOB_DIR').catch(() => undefined)
+  if (!port || !surface || job || !/^\d+$/.test(port)) return
   io.pid = await claudePid($)
-  // 이 claude 가 낳는 settings 훅·명령이 「mod 가 알린다」를 안다 — 같은 일을 하던 옛 훅이 쉰다. 앱은 pid 가 맞는
-  // mod 만 정본으로 치므로, pid 를 모르면 걸지 않는다 — 걸면 정본도 옛 훅도 없이 도구 박동이 끊긴다(Windows 에서
-  // pid 를 못 구하던 동안 그랬다).
-  if (io.pid > 0) await $.env.set('KASATERM_MOD_BRIDGE', '1')
+  io.surface = surface
+  io.base = `http://127.0.0.1:${port}`
+}
+
+function ready($: EngineInterface) {
+  io.ready ??= find($)
+  return io.ready
+}
+
+// 사건을 앱에 넘기고 답을 받는다. 못 받으면 빈 답이다.
+async function consult($: EngineInterface, input: Record<string, unknown>): Promise<Answer> {
+  await ready($)
+  if (!io.base) return {}
+  try {
+    const res = await $.http.fetch(`${io.base}/claude-mod/hook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ surface: io.surface, pid: io.pid, input }),
+      timeoutMs: ANSWER_MS,
+    })
+    return res.ok ? (JSON.parse(res.text) as Answer) : {}
+  } catch {
+    return {}
+  }
+}
+
+async function boot($: EngineInterface) {
+  await ready($)
+  if (!io.base) return
   await hello($)
   $.clock.every(1000, () => void listen($))
 }
@@ -167,6 +210,21 @@ async function askRemote(
 }
 
 export const register: Register = on => {
+  on('classic.SessionStart', async ($, e, next) => merged(await next(e), await consult($, e)))
+  on('classic.UserPromptSubmit', async ($, e, next) => merged(await next(e), await consult($, e)))
+  on('classic.PostToolUse', async ($, e, next) => {
+    const below = await next(e)
+    return FOLLOWED.has(e.tool_name) ? merged(below, await consult($, { ...e, tool_response: undefined })) : below
+  })
+  on('classic.PreCompact', async ($, e, next) => {
+    void consult($, e)
+    return next(e)
+  })
+  on('classic.Notification', async ($, e, next) => {
+    void consult($, e)
+    return next(e)
+  })
+
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     await boot($)
@@ -269,6 +327,18 @@ export const register: Register = on => {
   })
 
   on('tool.call', async ($, e, next) => {
+    if (GUARDED.has(String(e.tool))) {
+      const info = await $.session.info()
+      const { deny } = await consult($, {
+        hook_event_name: 'PreToolUse',
+        session_id: await $.session.id(),
+        cwd: await $.session.cwd(),
+        transcript_path: info.transcriptPath,
+        tool_name: e.tool,
+        tool_input: guardedInput(e),
+      })
+      if (deny) return { deny }
+    }
     const id = e.tool_use_id ?? ''
     const main = e.agentId === undefined
     send($, { kind: 'tool', phase: 'start', id, tool: e.tool, label: activityLabel(e.tool, e), agent: e.agentId ?? null })
@@ -330,6 +400,7 @@ export const register: Register = on => {
 
   // 턴이 멈출 때 엔진이 주는 지금 도는 작업 목록이 정본이다 — 놓친 끝남을 여기서 바로잡는다.
   on('classic.Stop', async ($, e, next) => {
+    void consult($, { hook_event_name: e.hook_event_name, cwd: e.cwd, transcript_path: e.transcript_path })
     io.others = stopTasks(e.background_tasks).filter(t => t.type !== 'subagent')
     void reportTasks($)
     return next(e)

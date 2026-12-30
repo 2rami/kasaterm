@@ -48,6 +48,7 @@ mod pane_upload;
 mod inline_media;
 mod git_api;
 mod settings;
+mod claude_hooks;
 mod workspace_ui;
 mod host;
 mod replay;

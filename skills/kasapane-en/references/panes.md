@@ -9,7 +9,7 @@ Read this only when you actually look up or change KasaTerm panes, tabs or rooms
 - `tell --raw` is for putting a command into an empty shell you own. It only types the text, so add `--enter` to run it. Use plain `tell` for a running Claude or Codex and for a person's input box.
 - Before `close`, check the target and its uncommitted changes. Do not get around the protection with broad patterns or `--force`. Closing a remote pane also affects the original, so first confirm it is the one the user means. Clean up a finished pane you summoned with `close --address '<address JSON>' --room-if-last`. The source checks the success report and idle state again, the GUI verifies the exact identity, and if it was the last pane the room closes too. The user's last room is protected.
 - A pane's name is the real session name of its harness. `rename-window %N 'name'` types `/rename name` into a Claude or Codex pane, even while it works. Your own pane is `$KASATERM_PANE_ID`. Rename it as soon as the task changes so the minimap shows the current task.
-- `bind-transcript`, `notify` and `attention` are for hooks. Do not call them for ordinary pane work.
+- `bind-transcript`, `turn` and `attention` are for the app itself. Do not call them for ordinary pane work.
 
 ## Laying out a workroom
 
