@@ -179,7 +179,23 @@ impl Link {
     }
 }
 
-fn observe(conn: &Connection, trust: &RelayTrust) -> LinkState {
+/// 지금 고른 길의 상대가 인터넷 너머에 있나. 같은 공유기 안이면 false, 중계로 가거나 모르면 None.
+pub fn over_internet(conn: &Connection) -> Option<bool> {
+    let paths = conn.paths();
+    match paths.iter().find(|p| p.is_selected())?.remote_addr() {
+        TransportAddr::Ip(at) => Some(is_public(at.ip().to_canonical())),
+        _ => None,
+    }
+}
+
+fn is_public(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback() || v4.is_link_local()),
+        std::net::IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()),
+    }
+}
+
+pub fn observe(conn: &Connection, trust: &RelayTrust) -> LinkState {
     if conn.close_reason().is_some() {
         return LinkState::Down;
     }
@@ -270,6 +286,13 @@ async fn maintain(endpoint: Endpoint, weak: Weak<Inner>, alpn: &'static [u8]) {
 mod tests {
     use super::*;
     use std::str::FromStr;
+
+    #[test]
+    fn home_addresses_are_not_the_internet() {
+        let public = |ip: &str| is_public(ip.parse().unwrap());
+        assert!(["192.168.0.4", "10.1.2.3", "172.16.0.9", "127.0.0.1", "169.254.1.1", "fe80::1", "fd00::1", "::1"].iter().all(|ip| !public(ip)));
+        assert!(public("203.0.113.7") && public("2001:db8::7"));
+    }
 
     #[test]
     fn relay_trust_ignores_trailing_dot_and_default_port() {

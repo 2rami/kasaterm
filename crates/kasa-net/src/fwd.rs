@@ -72,6 +72,12 @@ impl FwdServer {
         had
     }
 
+    /// 돌리기에 든 상대(폰)와 지금 이어진 연결들.
+    pub fn held(&self) -> Vec<Connection> {
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.values().flatten().filter(|c| c.close_reason().is_none()).cloned().collect()
+    }
+
     fn is_redirected(&self, peer: &EndpointId) -> bool {
         self.redirects
             .read()

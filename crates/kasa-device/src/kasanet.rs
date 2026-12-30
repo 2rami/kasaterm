@@ -209,6 +209,7 @@ pub async fn start(mcp_port: u16) {
         }
     }
     tokio::spawn(sweep_phones());
+    tokio::spawn(log_phone_paths());
     tokio::spawn(crate::roster::run());
     if !loopback_rig {
         tokio::spawn(report_ids());
@@ -772,6 +773,41 @@ async fn sweep_phones() {
             n.allow.remove(&id);
             n.fwd.forget(&id);
             eprintln!("[kasanet] 계정 보기 앱 {} 등록 만료 — 끊는다", id.fmt_short());
+        }
+    }
+}
+
+/// 폰이 어느 길로 들어와 있는지 — 셀룰러에서 이 기기까지 직통이 서는지는 폰을 쓰는 동안 여기서만 보인다.
+/// 길을 고르는 첫 몇 초는 중계라, 같은 길을 두 번 이어 본 뒤에 적는다.
+async fn log_phone_paths() {
+    const EVERY: Duration = Duration::from_secs(4);
+    let mut seen: HashMap<EndpointId, (&'static str, bool)> = HashMap::new();
+    loop {
+        tokio::time::sleep(EVERY).await;
+        let Some(n) = NODE.get() else { return };
+        let conns = n.fwd.held();
+        seen.retain(|id, _| conns.iter().any(|c| c.remote_id() == *id));
+        for conn in conns {
+            let state = kasa_net::link::observe(&conn, &n.trust);
+            let (way, rtt) = match state {
+                LinkState::Direct { rtt } if kasa_net::link::over_internet(&conn) == Some(true) => ("직통(인터넷 너머)", Some(rtt)),
+                LinkState::Direct { rtt } => ("직통(같은 망)", Some(rtt)),
+                LinkState::TrustedRelay { rtt } => ("국내 중계", Some(rtt)),
+                LinkState::Relay => ("공용 중계만", None),
+                LinkState::Down => continue,
+            };
+            let last = seen.insert(conn.remote_id(), (way, true));
+            match last {
+                Some((before, told)) if before == way => {
+                    if !told {
+                        let rtt = rtt.map(|r| format!(" {}ms", r.as_millis())).unwrap_or_default();
+                        eprintln!("[kasanet] 폰 {} 길 — {way}{rtt}", conn.remote_id().fmt_short());
+                    }
+                }
+                _ => {
+                    seen.insert(conn.remote_id(), (way, false));
+                }
+            }
         }
     }
 }
