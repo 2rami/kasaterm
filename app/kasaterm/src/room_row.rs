@@ -160,6 +160,45 @@ pub(crate) fn paint(g: &mut gpu::GpuRenderer, card: Rect, row: &Row<'_>, look: &
 /// 비가 내리는 자리를 칸 안쪽으로 들이는 폭 — 네모난 비 바탕이 칸의 둥근 모서리 밖으로 비치지 않게.
 pub(crate) const RAIN_INSET: f32 = 3.0;
 
+/// 한 방의 이웃한 칸 사이에 긋는 얇은 선. 조용한 칸은 판이 없어 나란히 서면 어디까지가 한 칸인지 안 갈렸다. 보는 칸은 제
+/// 테두리가 경계라 그 옆에는 긋지 않는다 — 두 선이 겹쳐 보인다. `cells` 는 칸 자리와 보는 칸인지.
+pub(crate) fn seams(g: &mut gpu::GpuRenderer, cells: &[(Rect, bool)]) {
+    let ink = theme::edge_on(theme::rooms_bg());
+    for (x, y, w, h) in seam_lines(cells) { g.rect(x, y, w, h, ink); }
+}
+
+fn seam_lines(cells: &[(Rect, bool)]) -> Vec<Rect> {
+    /// 이웃으로 볼 가장 넓은 틈과 선 양 끝을 비우는 길이.
+    const REACH: f32 = 12.0;
+    const TRIM: f32 = 6.0;
+    let turned = |(x, y, w, h): Rect| (y, x, h, w);
+    let along = |turn: bool| {
+        let mut runs: Vec<(f32, f32, f32)> = Vec::new();
+        for (a, a_cur) in cells {
+            for (b, b_cur) in cells {
+                let ((ax, ay, aw, ah), (bx, by, _, bh)) = if turn { (turned(*a), turned(*b)) } else { (*a, *b) };
+                let gap = bx - (ax + aw);
+                let (from, to) = (ay.max(by), (ay + ah).min(by + bh));
+                if *a_cur || *b_cur || !(-0.5..REACH).contains(&gap) || to - from < 2.0 * TRIM { continue; }
+                runs.push((ax + aw + gap * 0.5, from, to));
+            }
+        }
+        runs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        // 한쪽이 위아래로 나뉜 자리는 토막 대신 한 줄로 잇는다.
+        let mut lines: Vec<(f32, f32, f32)> = Vec::new();
+        for run in runs {
+            match lines.last_mut() {
+                Some(last) if (last.0 - run.0).abs() < 1.0 && run.1 - last.2 < REACH => last.2 = last.2.max(run.2),
+                _ => lines.push(run),
+            }
+        }
+        lines
+    };
+    let upright = along(false).into_iter().map(|(at, from, to)| ((at - 0.5).round(), from + TRIM, 1.0, to - from - 2.0 * TRIM));
+    let level = along(true).into_iter().map(|(at, from, to)| (from + TRIM, (at - 0.5).round(), to - from - 2.0 * TRIM, 1.0));
+    upright.chain(level).collect()
+}
+
 /// 칸의 놓인 처지.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Seat {
@@ -299,6 +338,16 @@ mod tests {
         assert_eq!(who(&[busy.clone(), done.clone()]), "다");
         assert_eq!(who(&[done, busy, asks.clone(), shell]), "라");
         assert!(asks.calls());
+    }
+
+    #[test]
+    fn quiet_neighbours_share_one_line_and_the_seen_cell_needs_none() {
+        let (left, top, low) = ((0.0, 0.0, 50.0, 100.0), (56.0, 0.0, 50.0, 47.0), (56.0, 53.0, 50.0, 47.0));
+        let lines = |cur: usize| seam_lines(&[left, top, low].iter().enumerate().map(|(i, r)| (*r, i == cur)).collect::<Vec<_>>());
+        assert_eq!(lines(9), [(53.0, 6.0, 1.0, 88.0), (62.0, 50.0, 38.0, 1.0)], "세로 한 줄과 오른쪽 둘 사이 한 줄");
+        assert_eq!(lines(0), [(62.0, 50.0, 38.0, 1.0)]);
+        assert_eq!(lines(1), [(53.0, 59.0, 1.0, 35.0)]);
+        assert!(seam_lines(&[(left, false)]).is_empty());
     }
 
     #[test]

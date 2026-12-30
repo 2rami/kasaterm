@@ -139,6 +139,13 @@ pub(super) fn paint_layouts(
     // 정상이다. 시저가 없으면 그 반쪽이 타이틀바와 트레이 위로 그대로
     // 삐져나온다(사이드바는 원래 클립을 안 세웠다).
     g.push_clip(tab_strip_x, sb_view.0, tab_strip_w, sb_view.1);
+    let placed: Vec<_> = sb_mini.iter().zip(sb_mini_info.iter()).collect();
+    for room in placed.chunk_by(|a, b| a.0.0 == b.0.0) {
+        let mark = begin_item(g, room[0].1);
+        let cells: Vec<_> = room.iter().map(|((_, id, r), _)| (*r, sb_active_pane.as_deref() == Some(id.as_str()))).collect();
+        crate::room_row::seams(g, &cells);
+        end_item(g, room[0].1, mark);
+    }
     for ((_, id, r), info) in sb_mini.iter().zip(sb_mini_info.iter()) {
         let mark = begin_item(g, info);
         let (mx, my, mw, mh) = (r.0 + info.shake, r.1, r.2, r.3);

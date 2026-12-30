@@ -857,8 +857,8 @@ impl ApplicationHandler<UserEvent> for App {
                 let mut out = Vec::new();
                 for (id, sess) in self.pty.iter() {
                     // 셸은 프롬프트로 돌아와야 폴더를 알린다. `cd 폴더 && claude` 로 뜬 칸은 옛 폴더에 머물러, 커밋 안 한
-                    // 변경을 엉뚱한 폴더에서 찾고 칸을 닫았다. 맥 밖에서는 프로세스 폴더를 묻는 데 lsof 가 떠 셸 말을 쓴다.
-                    let agent = sess.active_agent_pid().filter(|_| cfg!(target_os = "macos"));
+                    // 변경을 엉뚱한 폴더에서 찾고 칸을 닫았다. 리눅스는 프로세스 폴더를 묻는 데 lsof 가 떠 셸 말을 쓴다.
+                    let agent = sess.active_agent_pid().filter(|_| cfg!(any(target_os = "macos", windows)));
                     let cwd = agent
                         .and_then(|(_, pid)| crate::socket::pid_cwd(pid))
                         .or_else(|| sess.reported_cwd())
