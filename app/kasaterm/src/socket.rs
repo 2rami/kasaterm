@@ -4193,7 +4193,7 @@ impl Backend for PtyBackend {
             let cwd = row.cwd.clone();
             row.branch = branch_cache
                 .entry(cwd.clone())
-                .or_insert_with(|| head_branch(std::path::Path::new(&cwd)))
+                .or_insert_with(|| kasa_git::git::head_branch_now(std::path::Path::new(&cwd)))
                 .clone();
         }
         // 이사 전 transcript는 대화 보관용이다. 지금 실행 상태는 원격 호스트가
@@ -4919,7 +4919,6 @@ pub(crate) fn read_head(path: &std::path::Path, max_bytes: u64) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-use kasa_git::git::head_branch;
 
 /// 채팅뷰 증분 읽기 — `offset` 이후 append 된 **완전한 줄**만 돌려준다. offset==0
 /// (첫 로드)이거나 파일이 줄었으면(세션 교체) 마지막 `TRANSCRIPT_TAIL` 바이트 윈도를
@@ -9524,7 +9523,7 @@ mod pid_cwd_tests {
 
 #[cfg(test)]
 mod head_branch_tests {
-    use super::head_branch;
+    use kasa_git::git::head_branch;
 
     fn git(dir: &std::path::Path, args: &[&str]) -> String {
         let out = std::process::Command::new("git").args(args).current_dir(dir).output().unwrap();

@@ -4,7 +4,8 @@
 //! stable, and a subprocess can't pull a heavy libgit2 dependency or its
 //! version skew into the host. The webview polls this over HTTP.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -1038,6 +1039,49 @@ pub fn head_branch(dir: &Path) -> Option<String> {
     None
 }
 
+/// [`head_branch`] 를 기다리지 않고 묻는다 — 보드처럼 늘 답해야 하는 자리에서 쓴다.
+///
+/// 맥은 데스크톱·문서 폴더의 파일을 처음 열 때 사람에게 묻고, 답할 때까지 `open` 이 돌아오지 않는다. 화면 앞에 사람이 없는 기기에서
+/// 보드가 그 자리에 묶이자 물음마다 일꾼이 하나씩 잠겨 512개가 다 찼고, 다른 기기에서는 그 기기가 끊긴 것으로 보였다(2026-12-30).
+/// 폴더마다 읽는 스레드를 하나만 두고 마지막으로 읽은 답을 준다.
+pub fn head_branch_now(dir: &Path) -> Option<String> {
+    use std::sync::{Condvar, Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    #[derive(Default)]
+    struct Seen {
+        branch: Option<String>,
+        read_at: Option<Instant>,
+        reading: Option<Instant>,
+    }
+    const FRESH: Duration = Duration::from_millis(1500);
+    /// 처음 묻는 폴더는 이만큼 기다려 본다. 막히지 않은 폴더는 1ms 도 안 걸린다.
+    const FIRST: Duration = Duration::from_millis(60);
+    const KEEP: usize = 512;
+    static SHELF: OnceLock<(Mutex<HashMap<PathBuf, Seen>>, Condvar)> = OnceLock::new();
+    let (shelf, told) = SHELF.get_or_init(Default::default);
+    let lock = move || shelf.lock().unwrap_or_else(|e| e.into_inner());
+
+    let mut held = lock();
+    if held.len() > KEEP { held.retain(|_, seen| seen.reading.is_some()); }
+    let seen = held.entry(dir.to_path_buf()).or_default();
+    if seen.reading.is_none() && seen.read_at.is_none_or(|at| at.elapsed() >= FRESH) {
+        let at = dir.to_path_buf();
+        let started = std::thread::Builder::new().name("head-branch".into()).stack_size(128 * 1024).spawn(move || {
+            let branch = head_branch(&at);
+            if let Some(seen) = lock().get_mut(&at) { *seen = Seen { branch, read_at: Some(Instant::now()), reading: None }; }
+            told.notify_all();
+        });
+        if started.is_ok() { seen.reading = Some(Instant::now()); }
+    }
+    while let Some(seen) = held.get(dir) {
+        let left = seen.reading.filter(|_| seen.read_at.is_none()).and_then(|at| FIRST.checked_sub(at.elapsed()));
+        let Some(left) = left else { return seen.branch.clone() };
+        held = told.wait_timeout(held, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    None
+}
+
 /// 로컬 브랜치 이름 목록. 패널의 브랜치 전환 드롭다운용. repo가 아니거나
 /// 브랜치가 없으면 빈 Vec. 현재 브랜치 표시는 호출부가 `git_status`의
 /// branch와 비교해서 한다(여기선 순수 목록만).
@@ -1482,6 +1526,43 @@ mod panel_snapshot_tests {
         assert_eq!(view["commit_graph"].as_array().unwrap().len(), 1);
         assert_eq!(git_cmd().arg("-C").arg(&clone_path).args(["rev-list", "--count", "HEAD"])
             .output().unwrap().stdout, b"1\n");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod head_branch_now_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// 읽는 쪽이 올 때까지 `open` 이 돌아오지 않는 파이프로, 사람의 답을 기다리는 폴더를 흉내 낸다.
+    #[test]
+    fn a_folder_that_never_answers_does_not_hold_the_caller() {
+        let root = std::env::temp_dir().join(format!("kasa-branch-now-{}", std::process::id()));
+        let (stuck, fine) = (root.join("stuck"), root.join("fine"));
+        for repo in [&stuck, &fine] { std::fs::create_dir_all(repo.join(".git")).unwrap(); }
+        let pipe = stuck.join(".git/HEAD");
+        let name = std::ffi::CString::new(pipe.to_str().unwrap()).unwrap();
+        // SAFETY: 끝에 0 이 붙은 경로 하나를 넘긴다.
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        std::fs::write(fine.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+
+        let began = Instant::now();
+        for _ in 0..200 { assert_eq!(head_branch_now(&stuck), None); }
+        assert!(began.elapsed() < Duration::from_millis(900), "막힌 폴더가 부른 쪽을 붙들었다: {:?}", began.elapsed());
+        assert_eq!(head_branch_now(&fine).as_deref(), Some("main"), "다른 폴더는 바로 답한다");
+
+        // 사람이 답하면 그 뒤로는 제 답을 준다.
+        std::fs::write(&pipe, "ref: refs/heads/늦은답\n").unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while head_branch_now(&stuck).is_none() && Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
+        assert_eq!(head_branch_now(&stuck).as_deref(), Some("늦은답"));
+
+        // 브랜치를 바꾸면 곧 따라온다.
+        std::fs::write(fine.join(".git/HEAD"), "ref: refs/heads/next\n").unwrap();
+        let until = Instant::now() + Duration::from_secs(4);
+        while head_branch_now(&fine).as_deref() != Some("next") && Instant::now() < until { std::thread::sleep(Duration::from_millis(50)); }
+        assert_eq!(head_branch_now(&fine).as_deref(), Some("next"));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
 
