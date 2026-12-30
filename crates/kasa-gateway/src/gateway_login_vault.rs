@@ -557,6 +557,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 금고 없는 관문에 앱 쪽 HTTP 클라이언트로 — 시작한 데스크톱만 열쇠를 만들고, 막아 둔 기기는 하나도 못 받는다.
+    #[tokio::test]
+    async fn desktops_settle_on_one_bookmark_key_through_the_real_routes() {
+        use kasa_device::browser_sync::key::{settle, Settled};
+        use kasa_device::login_vault::engine::{Remote, RemoteError};
+        use kasa_device::login_vault::http::Http;
+
+        let dir = std::env::temp_dir().join(format!("kasatest-browser-sync-settle-{}", uuid::Uuid::new_v4()));
+        let list = dir.join("sync-deny.json");
+        let mut gate = account_gate(&dir);
+        gate.sync_deny = std::sync::Arc::new(super::Deny(Some(list.clone())));
+        std::fs::write(&list, json!(["kasatest-settle-out"]).to_string()).unwrap();
+        let addr = spawn_relay(gate).await;
+        let mut https = Vec::new();
+        for machine in ["kasatest-settle-mac", "kasatest-settle-pc", "kasatest-settle-out"] {
+            let (device_id, token) = login(addr, Some(machine)).await;
+            https.push(kasa_device::device_auth::DeviceCred { relay: format!("http://{addr}"), account: "tester".into(), device_id, token, display_name: None });
+        }
+        tokio::task::spawn_blocking(move || {
+            let http: Vec<Http> = https.iter().map(|cred| Http::at(cred, "/relay/browser-sync").unwrap()).collect();
+            let ask = |http: &Http, may_start: bool| settle(http, may_start, &mut |_| Ok(()));
+            assert!(matches!(ask(&http[1], false), Ok(Settled::NotStarted)));
+            let Ok(Settled::Ready(key)) = ask(&http[0], true) else { panic!("시작한 데스크톱은 열쇠를 갖는다") };
+            let Ok(Settled::Ready(taken)) = ask(&http[1], false) else { panic!("시작된 계정에는 그냥 합류한다") };
+            assert_eq!(taken.key_id(), key.key_id());
+            assert_eq!(http[1].fetch(0).unwrap().key_id, key.key_id());
+            assert!(matches!(ask(&http[2], true), Err(RemoteError::NotAllowed)));
+        })
+        .await
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// 앱 쪽 HTTP 클라이언트와 엔진을 진짜 관문 창구에 — 두 데스크톱이 잠긴 사본으로 맞춘다.
     #[tokio::test]
     async fn two_desktops_sync_through_the_real_routes() {
