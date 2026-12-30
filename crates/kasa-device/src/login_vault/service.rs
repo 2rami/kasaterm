@@ -65,8 +65,6 @@ fn unconfirmed_path(account: &str) -> Option<PathBuf> {
 /// 사람이 「지우기 N개 — 확인」을 눌렀다. 다음 한 바퀴만 한도를 넘는 지우기를 올린다.
 static ALLOW_BULK_DELETE: AtomicBool = AtomicBool::new(false);
 
-
-
 fn status_cell() -> &'static Mutex<Value> {
     static STATUS: OnceLock<Mutex<Value>> = OnceLock::new();
     STATUS.get_or_init(|| Mutex::new(json!({"state": "checking"})))
@@ -110,7 +108,7 @@ fn take_escrow(http: &Http, account: &str, key_id: &str) -> Result<bool, RemoteE
         eprintln!("[login-vault] 맡긴 열쇠가 금고 표식과 달라 받지 않음");
         return Ok(false);
     }
-    vault_key::save(account, &key).map_err(|_| RemoteError::Failed)?;
+    vault_key::LOGIN_VAULT.save(account, &key).map_err(|_| RemoteError::Failed)?;
     Ok(true)
 }
 
@@ -144,7 +142,7 @@ fn round() -> Duration {
         return INTERVAL;
     };
     let account = account_key(&credential.relay, &credential.account);
-    let key = match vault_key::load(&account) {
+    let key = match vault_key::LOGIN_VAULT.load(&account) {
         Ok(key) => key,
         Err(_) => {
             set_status(json!({"state": "error", "message": "키체인에서 금고 열쇠를 읽지 못했어요"}));
@@ -254,11 +252,11 @@ pub fn spawn() {
 pub fn create_vault() -> Result<String, String> {
     let (credential, _) = device_auth::capture().ok_or("로그인하지 않았어요")?;
     let account = account_key(&credential.relay, &credential.account);
-    if vault_key::load(&account).map_err(|_| "키체인을 읽지 못했어요")?.is_some() {
+    if vault_key::LOGIN_VAULT.load(&account).map_err(|_| "키체인을 읽지 못했어요")?.is_some() {
         return Err("이 기기에는 이미 금고 열쇠가 있어요".into());
     }
     let key = VaultKey::generate().map_err(|_| "열쇠를 만들지 못했어요")?;
-    vault_key::save(&account, &key).map_err(|_| "키체인에 열쇠를 두지 못했어요")?;
+    vault_key::LOGIN_VAULT.save(&account, &key).map_err(|_| "키체인에 열쇠를 두지 못했어요")?;
     let http = Http::new(&credential).map_err(|_| "관문에 닿지 않아요")?;
     match http.init(&key.key_id(), &key.sign_pub()) {
         Ok(()) => {
@@ -267,7 +265,7 @@ pub fn create_vault() -> Result<String, String> {
             Ok(key.fingerprint())
         }
         Err(error) => {
-            let _ = vault_key::forget(&account);
+            let _ = vault_key::LOGIN_VAULT.forget(&account);
             Err(match error {
                 RemoteError::Exists(_) => "계정에 이미 금고가 있어요. 맡긴 열쇠를 곧 받아요".into(),
                 RemoteError::Unsupported => "이 관문은 로그인 동기화를 아직 지원하지 않아요".into(),
@@ -275,13 +273,6 @@ pub fn create_vault() -> Result<String, String> {
             })
         }
     }
-}
-
-
-
-/// 이전 버전의 지문 확인 표식이 걷혔나 — 북마크·탭 동기화도 그 뒤에만 열쇠의 갈래로 일한다.
-pub(crate) fn key_confirmed(account: &str) -> bool {
-    unconfirmed_path(account).is_some_and(|flag| !flag.exists())
 }
 
 /// 사람이 「지우기 N개 — 확인」을 눌렀다.

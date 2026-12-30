@@ -37,6 +37,10 @@ const BULK_DELETE: usize = 20;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SyncError {
+    /// 관문이 비어 있다 — 새 열쇠부터 만들어야 한다([`super::key::settle`]).
+    NoStore,
+    /// 이 기기 키체인을 읽거나 쓰지 못했다.
+    Keychain,
     KeyMismatch,
     Undecryptable,
     ClockSkew,
@@ -260,12 +264,7 @@ impl Engine<'_> {
         let key_id = self.key.key_id();
         let mut fetched = self.remote.fetch(state.revision)?;
         if fetched.key_id.is_empty() {
-            // 금고 열쇠를 가진 기기는 이미 사람이 믿은 기기다 — 갈래의 관문 기록은 처음 온 기기가 만든다.
-            match self.remote.init(&key_id, &self.key.sign_pub()) {
-                Ok(()) | Err(RemoteError::Exists(_)) => {}
-                Err(error) => return Err(error.into()),
-            }
-            fetched = self.remote.fetch(0)?;
+            return Err(SyncError::NoStore);
         }
         if fetched.key_id != key_id {
             return Err(SyncError::KeyMismatch);

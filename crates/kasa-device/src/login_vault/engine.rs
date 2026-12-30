@@ -22,6 +22,8 @@ pub enum RemoteError {
     BadSignature,
     Exists(String),
     NotFound,
+    /// 관문이 이 기기를 동기화에서 뺐다.
+    NotAllowed,
     Failed,
 }
 

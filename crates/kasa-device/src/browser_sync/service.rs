@@ -1,6 +1,5 @@
-//! 앱 안에서 도는 북마크·탭 동기화 스레드. 로그인 금고 열쇠가 있고 사람이 지문을 확인한 기기에서는 늘 맞춘다 —
-//! 켜고 끄는 단추가 있으면 기기마다 켜 줘야 해서 안 맞춰진 채로 남았다(2026-11-18). 바퀴마다 카사브라우저 설정
-//! 「동기화」에 보일 상태(`display`)를 브라우저에 넘긴다.
+//! 앱 안에서 도는 북마크·탭 동기화 스레드. 로그인한 기기에서는 늘 맞춘다 — 켜고 끄는 단추가 있으면 기기마다 켜 줘야 해서
+//! 안 맞춰진 채로 남았다(2026-11-18). 바퀴마다 카사브라우저 설정 「동기화」에 보일 상태(`display`)를 브라우저에 넘긴다.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -12,17 +11,41 @@ use serde_json::{json, Value};
 
 use super::bridge::{self, Bridge};
 use super::engine::{Counts, Engine, SyncError};
+use super::key;
 use super::state::State;
 use crate::account_sync::local::account_key;
 use crate::device_auth;
 use crate::login_vault::engine::RemoteError;
 use crate::login_vault::http::Http;
-use crate::login_vault::{key_confirmed, vault_key};
+use crate::login_vault::crypto::VaultKey;
+use crate::login_vault::vault_key::BROWSER_SYNC;
 
 const INTERVAL: Duration = Duration::from_secs(15);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
-/// 금고 열쇠의 갈래 이름 — 이 이름이 바뀌면 다른 열쇠가 된다.
-const PURPOSE: &str = "browser-sync";
+
+/// 관문과 열쇠를 맞춰 본 계정. 앱이 뜬 뒤 한 번, 그리고 관문 기록이 바뀌었을 때만 다시 맞춘다.
+static SETTLED: Mutex<Option<String>> = Mutex::new(None);
+
+fn unsettle() {
+    if let Ok(mut settled) = SETTLED.lock() {
+        *settled = None;
+    }
+}
+
+/// 이 계정의 열쇠. None 이면 열쇠를 만든 기기가 아직 관문에 맡기지 않았다.
+fn sync_key(account: &str, http: &Http) -> Result<Option<VaultKey>, SyncError> {
+    let cached = BROWSER_SYNC.load(account).map_err(|_| SyncError::Keychain)?;
+    if cached.is_some() && SETTLED.lock().is_ok_and(|settled| settled.as_deref() == Some(account)) {
+        return Ok(cached);
+    }
+    let key = key::settle(http, &mut |key| BROWSER_SYNC.save(account, key).map_err(|_| RemoteError::Failed))?;
+    if key.is_some() {
+        if let Ok(mut settled) = SETTLED.lock() {
+            *settled = Some(account.into());
+        }
+    }
+    Ok(key)
+}
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -122,25 +145,20 @@ fn round() -> Duration {
     let account = account_key(&credential.relay, &credential.account);
     let Some(path) = state_path(&account) else { return INTERVAL };
     let mut state = State::load(&path);
-    let key = match vault_key::load(&account) {
-        Ok(Some(key)) if key_confirmed(&account) => {
-            retire_toggle(&account, &mut state);
-            key.subkey(PURPOSE)
-        }
-        Ok(_) => {
-            set_status(json!({"state": "needs_vault"}));
-            return INTERVAL;
-        }
-        Err(_) => {
-            set_status(json!({"state": "error", "message": "키체인에서 금고 열쇠를 읽지 못했어요"}));
-            return INTERVAL;
-        }
-    };
     let Some(dir) = bridge::data_dir() else {
         set_status(json!({"state": "unsupported_platform"}));
         return INTERVAL;
     };
     let Ok(http) = Http::at(&credential, "/relay/browser-sync") else { return INTERVAL };
+    let key = match sync_key(&account, &http) {
+        Ok(Some(key)) => key,
+        Ok(None) => {
+            set_status(json!({"state": "waiting_key"}));
+            return INTERVAL;
+        }
+        Err(error) => return halt(error, &account),
+    };
+    retire_toggle(&account, &mut state);
     let browser = Bridge::new(dir);
     let device_name = DEVICE_NAME.get().and_then(|name| name()).unwrap_or_else(|| "이름 없는 기기".into());
     let confirmed = CONFIRMED.lock().map(|c| c.clone()).unwrap_or_default();
@@ -193,19 +211,41 @@ fn round() -> Duration {
             // 브라우저가 방금 만든 계정 폴더는 다음 바퀴가 처음 합류로 채운다 — 15초를 기다리지 않는다.
             if counts.accounts_made > 0 { Duration::from_secs(1) } else { INTERVAL }
         }
-        Err(error) => {
-            let (phase, message) = match error {
-                SyncError::KeyMismatch | SyncError::Undecryptable => ("key_mismatch", "이 기기의 금고 열쇠가 계정 동기화 기록과 달라요. 로그인 동기화를 다시 등록해야 해요"),
-                SyncError::ClockSkew => ("clock_mismatch", "이 기기 시계와 관문 시계가 5분 넘게 달라요. 시계를 맞추면 다시 맞춰요"),
-                SyncError::Remote(RemoteError::Unauthorized) => ("reauth_required", "다시 로그인해야 동기화할 수 있어요"),
-                SyncError::Remote(RemoteError::Unsupported) => ("unsupported", "이 관문은 북마크·탭 동기화를 아직 지원하지 않아요"),
-                SyncError::Browser(_) => ("error", "카사브라우저와 주고받지 못했어요"),
-                SyncError::Remote(_) => ("offline", "관문에 닿지 않아요. 이 기기의 북마크는 그대로예요"),
-            };
-            eprintln!("[browser-sync] 멈춤 {phase}");
-            set_status(json!({"state": phase, "message": message}));
-            if phase == "offline" { MAX_BACKOFF.min(INTERVAL * 4) } else { INTERVAL }
+        Err(error) => halt(error, &account),
+    }
+}
+
+/// 멈춘 까닭을 화면에 남기고 다음 바퀴까지 쉴 시간을 준다.
+fn halt(error: SyncError, account: &str) -> Duration {
+    let (phase, message) = match error {
+        // 관문 기록이 새로 만들어졌거나 열쇠가 바뀌었다 — 다음 바퀴가 열쇠부터 다시 받는다.
+        SyncError::NoStore | SyncError::KeyMismatch => {
+            unsettle();
+            ("waiting_key", "")
         }
+        SyncError::Undecryptable => ("key_mismatch", "이 기기의 동기화 열쇠로 계정 기록을 열지 못했어요"),
+        SyncError::ClockSkew => ("clock_mismatch", "이 기기 시계와 관문 시계가 5분 넘게 달라요. 시계를 맞추면 다시 맞춰요"),
+        SyncError::Remote(RemoteError::Unauthorized) => ("reauth_required", "다시 로그인해야 동기화할 수 있어요"),
+        SyncError::Remote(RemoteError::Unsupported) => ("unsupported", "이 관문은 북마크·탭 동기화를 아직 지원하지 않아요"),
+        SyncError::Remote(RemoteError::NotAllowed) => {
+            // 뺀 기기에 열쇠와 받은 기록이 남아 있으면 뺀 뜻이 없다.
+            unsettle();
+            let _ = BROWSER_SYNC.forget(account);
+            if let Some(path) = state_path(account) {
+                let _ = std::fs::remove_file(path);
+            }
+            ("not_allowed", "이 기기는 북마크·탭을 맞추지 않게 해 두었어요. 이 기기의 북마크는 그대로예요")
+        }
+        SyncError::Keychain => ("error", "키체인에서 동기화 열쇠를 읽지 못했어요"),
+        SyncError::Browser(_) => ("error", "카사브라우저와 주고받지 못했어요"),
+        SyncError::Remote(_) => ("offline", "관문에 닿지 않아요. 이 기기의 북마크는 그대로예요"),
+    };
+    eprintln!("[browser-sync] 멈춤 {phase}");
+    set_status(json!({"state": phase, "message": message}));
+    match phase {
+        "offline" => MAX_BACKOFF.min(INTERVAL * 4),
+        "not_allowed" => MAX_BACKOFF,
+        _ => INTERVAL,
     }
 }
 

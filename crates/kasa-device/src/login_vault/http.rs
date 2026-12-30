@@ -50,6 +50,7 @@ impl Http {
                 }
                 403 if value["error"] == "desktop_only" => Err(RemoteError::Unsupported),
                 403 if value["error"] == "bad_signature" => Err(RemoteError::BadSignature),
+                403 if value["error"] == "sync_not_allowed" => Err(RemoteError::NotAllowed),
                 // 이 창구가 없는 옛 관문은 JSON 없는 404 를 준다.
                 404 if value["error"] == "not_found" => Err(RemoteError::NotFound),
                 404 => Err(RemoteError::Unsupported),
@@ -84,12 +85,20 @@ impl Remote for Http {
 impl Http {
     /// 이 기기의 금고 열쇠를 관문에 맡긴다. 관문은 열쇠가 금고의 것일 때만 받는다(`key_mismatch`).
     pub fn put_escrow(&self, key: &VaultKey) -> Result<(), RemoteError> {
-        self.call(reqwest::Method::PUT, "/escrow", Some(json!({"key": key.to_base64().as_str()}))).map(|_| ())
+        self.hand_over("/escrow", key)
     }
 
     /// 맡긴 금고 열쇠. 아직 아무도 맡기지 않았으면 None.
     pub fn escrow(&self) -> Result<Option<VaultKey>, RemoteError> {
-        match self.call(reqwest::Method::GET, "/escrow", None) {
+        self.receive("/escrow")
+    }
+
+    fn hand_over(&self, path: &str, key: &VaultKey) -> Result<(), RemoteError> {
+        self.call(reqwest::Method::PUT, path, Some(json!({"key": key.to_base64().as_str()}))).map(|_| ())
+    }
+
+    fn receive(&self, path: &str) -> Result<Option<VaultKey>, RemoteError> {
+        match self.call(reqwest::Method::GET, path, None) {
             Ok(value) => {
                 let key = value["key"].as_str().ok_or(RemoteError::Failed)?;
                 VaultKey::from_base64(key).map(Some).map_err(|_| RemoteError::Failed)
@@ -97,5 +106,15 @@ impl Http {
             Err(RemoteError::NotFound) => Ok(None),
             Err(error) => Err(error),
         }
+    }
+}
+
+impl crate::browser_sync::key::KeyRemote for Http {
+    fn key(&self) -> Result<Option<VaultKey>, RemoteError> {
+        self.receive("/key")
+    }
+
+    fn put_key(&self, key: &VaultKey) -> Result<(), RemoteError> {
+        self.hand_over("/key", key)
     }
 }

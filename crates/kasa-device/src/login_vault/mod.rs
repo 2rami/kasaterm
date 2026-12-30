@@ -19,7 +19,6 @@ pub mod macos_store;
 pub mod windows_store;
 
 pub use service::{allow_deletions, create_vault, poke, spawn, status};
-pub(crate) use service::key_confirmed;
 
 #[cfg(test)]
 mod tests;

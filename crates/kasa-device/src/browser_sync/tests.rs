@@ -278,6 +278,8 @@ impl Side {
     fn try_round(&mut self, remote: &dyn Remote, relay: &Relay, allowed: &BTreeSet<String>) -> Result<Counts, SyncError> {
         self.now += 60_000;
         relay.now.set(self.now);
+        // 빈 관문은 앱에서 `key::settle` 이 채운다.
+        let _ = relay.init(&self.key.key_id(), &self.key.sign_pub());
         let engine = Engine {
             account: ACCOUNT,
             device: self.id,
@@ -540,6 +542,64 @@ fn a_blob_from_another_vault_is_not_taken() {
     };
     assert!(engine.round(&mut stranger.state).is_err(), "다른 열쇠는 이 관문 기록을 쓰지 못한다");
     assert!(stranger.marks().is_empty());
+}
+
+#[test]
+fn an_empty_relay_is_not_filled_with_the_key_at_hand() {
+    let a = Side::new("kasatest-a", &VaultKey::generate().unwrap());
+    let relay = Relay::new();
+    let engine = Engine {
+        account: ACCOUNT,
+        device: a.id,
+        device_name: a.id,
+        key: &a.key,
+        browser: &a.browser,
+        remote: &relay,
+        now_ms: a.now,
+        allowed_deletions: &BTreeSet::new(),
+        sync_bookmarks: true,
+        send_tabs: true,
+    };
+    assert_eq!(engine.round(&mut State::default()), Err(SyncError::NoStore));
+    assert!(relay.fetch(0).unwrap().key_id.is_empty());
+}
+
+/// 관문을 비우고 새 열쇠로 다시 시작하는 날.
+#[test]
+fn a_fresh_relay_with_a_new_key_keeps_every_bookmark_once() {
+    let (mut a, mut b, relay) = pair();
+    let many = |n: usize| -> Vec<Mark> {
+        let mut marks: Vec<Mark> = (0..n).map(|i| mark(&format!("m{i}"), &format!("{i}"))).collect();
+        marks.push(folder("f", "모음", vec![mark("in1", "안 하나"), folder("ff", "안쪽", vec![mark("in2", "안 둘")])]));
+        marks
+    };
+    a.browser.edit(|m| *m = many(60));
+    for _ in 0..2 {
+        a.round(&relay);
+        b.round(&relay);
+    }
+    let before = titles(&a.marks());
+    assert_eq!(titles(&b.marks()), before);
+
+    let relay = Relay::new();
+    let fresh = VaultKey::generate().unwrap();
+    for side in [&mut a, &mut b] {
+        side.key = VaultKey::from_base64(&fresh.to_base64()).unwrap();
+    }
+    b.browser.edit(|m| m.push(mark("late", "바꾸는 사이 더한 것")));
+    for _ in 0..3 {
+        for side in [&mut a, &mut b] {
+            let counts = side.round(&relay);
+            assert_eq!((counts.deletions_held, counts.failed, counts.undecryptable), (0, 0, 0));
+        }
+    }
+    let mut after = titles(&a.marks());
+    assert_eq!(titles(&b.marks()), after);
+    after.sort();
+    let mut want = before;
+    want.push("바꾸는 사이 더한 것".into());
+    want.sort();
+    assert_eq!(after, want, "하나도 안 사라지고 두 벌도 안 생긴다");
 }
 
 #[test]

@@ -68,7 +68,8 @@ fn browser_rows(browser: &Value, rows: &mut Vec<Value>, asks: &mut Vec<Value>, n
     let message = browser["message"].as_str().filter(|m| !m.is_empty());
     let bookmarks = match browser["state"].as_str().unwrap_or("checking") {
         "synced" | "deletions_pending" | "browser_closed" => format!("{}개", browser["bookmarks"].as_u64().unwrap_or(0)),
-        "checking" | "needs_vault" => "확인하는 중".to_string(),
+        "checking" | "waiting_key" => "확인하는 중".to_string(),
+        "not_allowed" => "이 기기는 맞추지 않아요".to_string(),
         _ => message.unwrap_or("맞추지 못했어요").to_string(),
     };
     rows.push(row("북마크", &bookmarks));
