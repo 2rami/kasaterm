@@ -246,7 +246,7 @@ class _Body extends StatelessWidget {
                 ] else
                   ApprovalBand(
                     key: const Key('approval-closed'),
-                    text: a.pending ? '2분이 지나 원래 창으로 돌아갔어요' : a.closedLine,
+                    text: a.pending ? '2분이 지나 닫혔어요' : a.closedLine,
                     color: a.state == 'allowed'
                         ? StatusStyle.successInk
                         : a.state == 'denied'
@@ -264,7 +264,7 @@ class _Body extends StatelessWidget {
 
 String _left(int ms) {
   final s = (ms / 1000).ceil().clamp(0, 9999);
-  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')} 남음 · 지나면 원래 창으로';
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')} 남음 · 지나면 저절로 닫혀요';
 }
 
 class _Chip extends StatelessWidget {

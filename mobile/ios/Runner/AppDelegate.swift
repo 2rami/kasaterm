@@ -1,6 +1,7 @@
 import AuthenticationServices
 import Flutter
 import GameController
+import LocalAuthentication
 import Network
 import UIKit
 import UniformTypeIdentifiers
@@ -139,6 +140,22 @@ import os
         result(AttachmentBridge.pendingShare())
       default:
         result(FlutterMethodNotImplemented)
+      }
+    }
+    // 승인 요청의 「허락」 전에 폰 주인인지 본다(다트 `owner_check.dart`). 폰에 암호가 없으면 물어볼 것이 없다.
+    FlutterMethodChannel(name: "kasaterm/owner_check", binaryMessenger: messenger).setMethodCallHandler { call, result in
+      guard call.method == "check", let reason = call.arguments as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let context = LAContext()
+      var error: NSError?
+      guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+        result(error?.code == LAError.passcodeNotSet.rawValue ? "none" : "refused")
+        return
+      }
+      context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
+        DispatchQueue.main.async { result(ok ? "ok" : "refused") }
       }
     }
     // 「투명도 줄이기」는 플러터가 안 알려 준다 — 날씨가 이 값을 보고 꺼진다(docs/weather.md 접근성).

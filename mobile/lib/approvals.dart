@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'owner_check.dart';
 import 'relay_account.dart';
 
 /// 이 앱 실행 동안만 메모리에 있는 원격 승인 열쇠. 키체인에도 디스크에도 두지 않는다
@@ -70,7 +71,7 @@ class Approval {
   String get closedLine => switch (state) {
     'allowed' => '${byLabel ?? '다른 기기'}에서 허락했어요',
     'denied' => '${byLabel ?? '다른 기기'}에서 거절했어요',
-    'expired' => '2분이 지나 원래 창으로 돌아갔어요',
+    'expired' => '2분이 지나 닫혔어요',
     'cancelled' => reason == 'gone' ? '그 창이 닫혔어요' : '원래 창에서 답했어요',
     _ => '',
   };
@@ -111,15 +112,20 @@ class Approval {
 
 /// 계정의 원격 승인 요청을 앱이 앞에 있는 동안 긴 폴링으로 지켜본다. 다른 곳에서 닫히면 목록이 그 상태를 말한다.
 class ApprovalCenter extends ChangeNotifier {
-  ApprovalCenter({RelayAccountApi Function(AccountSession)? api, DateTime Function()? clock})
-    : _api = api ?? ((s) => RelayAccountApi(s.origin, session: s)),
-      _clock = clock ?? DateTime.now;
+  ApprovalCenter({
+    RelayAccountApi Function(AccountSession)? api,
+    DateTime Function()? clock,
+    Future<bool> Function(String reason)? owner,
+  }) : _api = api ?? ((s) => RelayAccountApi(s.origin, session: s)),
+       _clock = clock ?? DateTime.now,
+       _owner = owner ?? checkOwner;
 
   static final ApprovalCenter instance = ApprovalCenter();
   static const _minRound = Duration(milliseconds: 300);
 
   final RelayAccountApi Function(AccountSession) _api;
   final DateTime Function() _clock;
+  final Future<bool> Function(String reason) _owner;
   AccountSession? _session;
   bool _foreground = true;
   int _gen = 0;
@@ -278,9 +284,13 @@ class ApprovalCenter extends ChangeNotifier {
   }
 
   /// 사람이 이 화면에서 누른 결정. 실패하면 [AccountException] — 이미 닫힌 요청이면 목록을 다시 받아 그 상태를 보인다.
+  /// 허락은 폰 주인인지 확인한 뒤에만 보낸다. 거절은 누가 눌러도 해가 없어 묻지 않는다.
   Future<Approval> decide(Approval a, bool allow) async {
     final session = _session;
     if (session == null) throw const AccountException('로그인이 풀렸어요.');
+    if (allow && !await _owner('${a.tool} · ${a.headline}')) {
+      throw const AccountException('본인 확인을 하지 않아 허락하지 않았어요.');
+    }
     final api = _api(session);
     try {
       final json = await api.decideApproval(a.id, a.digest, allow, approvalKey);

@@ -41,6 +41,7 @@ void main() {
   ApprovalCenter centerWith(http.Client client, {DateTime Function()? clock}) {
     final c = ApprovalCenter(
       api: (s) => RelayAccountApi(s.origin, session: s, client: client),
+      owner: (_) async => true,
       clock: clock ?? () => DateTime.fromMillisecondsSinceEpoch(0),
     );
     c.bind(session());
@@ -92,6 +93,51 @@ void main() {
     expect(find.text('폰에서 허락했어요'), findsOneWidget);
   });
 
+  testWidgets('허락은 폰 주인을 확인한 뒤에만 보내고, 거절은 묻지 않는다', (tester) async {
+    final sent = <Object?>[];
+    final asked = <String>[];
+    var owner = false;
+    final client = MockClient((req) async {
+      if (req.url.path.endsWith('/approver')) return http.Response('{"ok":true}', 200);
+      if (req.url.path.endsWith('/decide')) sent.add((jsonDecode(req.body) as Map)['decision']);
+      return http.Response(jsonEncode({'ok': true, 'rev': 1, 'now': 0, 'approvals': [pending()], 'approval': pending()}), 200,
+          headers: {'content-type': 'application/json; charset=utf-8'});
+    });
+    final center = ApprovalCenter(
+      api: (s) => RelayAccountApi(s.origin, session: s, client: client),
+      clock: () => DateTime.fromMillisecondsSinceEpoch(0),
+      owner: (reason) async {
+        asked.add(reason);
+        return owner;
+      },
+    );
+    center.bind(session());
+    center.setForeground(false);
+    await center.refresh();
+    await tester.pumpWidget(host(center, pending()['id'] as String));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('approval-allow')));
+    await tester.pump();
+    await tester.pump();
+    expect(sent, isEmpty);
+    expect(find.text('본인 확인을 하지 않아 허락하지 않았어요.'), findsOneWidget);
+    expect(find.byKey(const Key('approval-allow')), findsOneWidget, reason: '다시 해 볼 수 있다');
+    expect(asked.single, startsWith('Bash · '));
+
+    await tester.tap(find.byKey(const Key('approval-deny')));
+    await tester.pump();
+    await tester.pump();
+    expect(sent, ['deny']);
+    expect(asked, hasLength(1));
+
+    owner = true;
+    await tester.tap(find.byKey(const Key('approval-allow')));
+    await tester.pump();
+    await tester.pump();
+    expect(sent, ['deny', 'allow']);
+  });
+
   testWidgets('다른 곳에서 먼저 닫힌 요청은 그 사실을 보이고 단추를 거둔다', (tester) async {
     var closed = false;
     final client = MockClient((req) async {
@@ -116,7 +162,7 @@ void main() {
     expect(find.byKey(const Key('approval-deny')), findsNothing);
   });
 
-  testWidgets('2분이 지나면 원래 창으로 — 결정 단추가 사라진다', (tester) async {
+  testWidgets('2분이 지나면 닫힌다 — 결정 단추가 사라진다', (tester) async {
     var now = 0;
     final client = MockClient((req) async => http.Response(
           jsonEncode({'ok': true, 'rev': 1, 'now': 0, 'approvals': [pending()]}),
@@ -131,7 +177,7 @@ void main() {
     now = 120000;
     await tester.pump(const Duration(seconds: 1));
     expect(find.byKey(const Key('approval-allow')), findsNothing);
-    expect(find.text('2분이 지나 원래 창으로 돌아갔어요'), findsOneWidget);
+    expect(find.text('2분이 지나 닫혔어요'), findsOneWidget);
   });
 
   testWidgets('잘린 원문은 허락할 수 없고 거절만 된다', (tester) async {
@@ -165,6 +211,7 @@ void main() {
     });
     final center = ApprovalCenter(
       api: (s) => RelayAccountApi(s.origin, session: s, client: client),
+      owner: (_) async => true,
       clock: () => DateTime.fromMillisecondsSinceEpoch(0),
     );
     final announced = <String>[];

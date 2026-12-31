@@ -366,7 +366,7 @@ class _ApprovalCard extends StatelessWidget {
         text: decidedHere
             ? (allowed ? '허락했어요' : '거절했어요')
             : a.pending
-            ? '2분이 지나 원래 창으로 돌아갔어요'
+            ? '2분이 지나 닫혔어요'
             : a.closedLine,
         color: allowed
             ? StatusStyle.successText(scheme)

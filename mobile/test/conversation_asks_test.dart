@@ -161,6 +161,7 @@ void main() {
     ApprovalCenter centerWith(http.Client client, List<Map<String, Object?>> items) {
       final c = ApprovalCenter(
         api: (s) => RelayAccountApi(s.origin, session: s, client: client),
+        owner: (_) async => true,
         clock: () => DateTime.fromMillisecondsSinceEpoch(0),
       );
       c.bind(session());

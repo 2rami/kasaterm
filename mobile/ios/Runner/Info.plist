@@ -26,6 +26,8 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>다른 기기의 로그인을 허락할 때 폰 주인인지 확인합니다.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>대화 카드의 그림·영상을 저장할 때 사진 앱에 넣습니다.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
