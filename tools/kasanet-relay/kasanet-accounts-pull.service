@@ -1,0 +1,16 @@
+[Unit]
+Description=kasanet domestic relay account allow list pull
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=kasa-relay
+Group=kasa-relay
+EnvironmentFile=/etc/kasanet-relay/accounts-pull.env
+ExecStart=/usr/local/lib/kasanet-relay/accounts-pull.sh
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/kasanet-accounts

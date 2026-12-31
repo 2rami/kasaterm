@@ -17,7 +17,7 @@ if ! dscl . -read /Users/$who >/dev/null 2>&1; then
   dscl . -create /Users/$who UserShell /usr/bin/false; dscl . -create /Users/$who NFSHomeDirectory $state
   dscl . -create /Users/$who RealName "KASA Gateway"; dscl . -create /Users/$who Password '*'; dscl . -create /Users/$who IsHidden 1
 fi
-install -d -o root -g wheel -m 755 /usr/local $base $base/bin
+install -d -o root -g wheel -m 755 $base $base/bin
 install -d -o root -g $who -m 750 $base/etc
 install -d -o $who -g $who -m 700 $state
 install -d -o $who -g $who -m 750 /Library/Logs/kasa-gateway

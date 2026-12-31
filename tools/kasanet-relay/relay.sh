@@ -7,6 +7,8 @@
 #   relay.sh deny <id>          허용 목록에서 뺀다(이미 붙은 연결은 다음 접속부터).
 #   relay.sh denied             최근 하루 거절된 id — 새 기기(폰)를 넣을 때 고른다.
 #   relay.sh apply              설정 틀(relay.toml.in)·access.py 를 고친 뒤 다시 올리고 켠다.
+#   relay.sh pull <주소>        관문이 다른 컴퓨터에 있을 때 계정 기기의 허용 목록을 1분마다 받아 온다(accounts-pull.sh). 나눠 가진 열쇠
+#                               KASA_RELAY_KASANET_KEY 는 표준입력으로.
 #   relay.sh ids                이 맥의 카사넷 id 와 이 맥에 등록한 폰 id — allow 에 넘길 값.
 #   relay.sh status             서비스 상태·허용 목록·최근 로그.
 #
@@ -98,6 +100,19 @@ case "${1:-}" in
     id="${2:-}"
     valid_id "$id"
     write_allowlist "$(allowlist | awk -v id="$id" '$1 != id')"
+    ;;
+  pull)
+    [[ "${2:-}" =~ ^https://[A-Za-z0-9./-]+$ ]] || { echo "목록 주소가 이상하다" >&2; exit 1; }
+    scp -q "$HERE"/accounts-pull.sh "$HERE"/kasanet-accounts-pull.{service,timer} "$SSH_TARGET:/tmp/"
+    { printf 'KASANET_ACCOUNTS_URL=%s\nKASA_RELAY_KASANET_KEY=' "$2"; cat; } | remote 'sudo sh -c "umask 077; cat > /etc/kasanet-relay/accounts-pull.env"'
+    remote 'set -e
+      sudo install -m 0755 /tmp/accounts-pull.sh /usr/local/lib/kasanet-relay/accounts-pull.sh
+      for u in service timer; do sudo install -m 0644 /tmp/kasanet-accounts-pull.$u /etc/systemd/system/kasanet-accounts-pull.$u; done
+      rm -f /tmp/accounts-pull.sh /tmp/kasanet-accounts-pull.service /tmp/kasanet-accounts-pull.timer
+      sudo systemctl daemon-reload
+      sudo systemctl start kasanet-accounts-pull.service
+      sudo systemctl enable --now kasanet-accounts-pull.timer 2>/dev/null
+      systemctl is-active kasanet-accounts-pull.timer; grep -c "^[0-9a-f]" /var/lib/kasanet-accounts/allowlist'
     ;;
   denied)
     denied "${2:-}"

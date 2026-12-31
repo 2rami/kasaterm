@@ -5,7 +5,7 @@
 # 복사하고, 되돌릴 때는 옛 사본이 아니라 집에서 쓰던 자료를 가져간다. 빈 관문을 진짜 주소에 물리지 않는다(앱이 로그인을 버린다).
 set -euo pipefail
 home=${KASA_GATEWAY_HOME:?집 컴퓨터의 카사텀 기기 이름}
-dns=${KASA_GATEWAY_DNS:?주소를 바꾸는 명령(move·back·--apply 를 받는다)}
+dns=${KASA_GATEWAY_DNS:?통로 뒤를 집·서울로 돌리는 명령(move·back·--apply 를 받는다)}
 seoul=${KASANET_RELAY_SSH:-kasanet-relay}
 origin=${KASA_GATEWAY_ORIGIN:-https://kasaterm.kasa.page}
 # 북마크 보관소를 가져갈지(keep) 새 열쇠로 다시 시작할지(fresh). 되돌리기 어려워 기본값을 두지 않는다.
@@ -34,12 +34,14 @@ go() {
   say "서울 관문을 끈다"
   # 유닛 파일이 있어 mask 는 안 된다. 표식 파일이 있으면 재부팅해도 안 뜨게 한다.
   there 'printf "[Unit]\nConditionPathExists=!/etc/kasa-relay/moved\n" | sudo -n tee /etc/systemd/system/kasa-relay.service.d/moved.conf >/dev/null; sudo -n touch /etc/kasa-relay/moved; sudo -n systemctl daemon-reload; sudo -n systemctl stop kasa-relay; ! systemctl is-active --quiet kasa-relay'
-  trap 'say "멈췄다 — 서울은 꺼진 채다. 집 관문이 켜지기 전이면: 서울에서 sudo rm /etc/kasa-relay/moved && sudo systemctl start kasa-relay"' ERR
+  trap 'say "멈췄다 — 서울은 꺼진 채다. 집 관문이 켜지기 전이면: 서울에서 sudo rm /etc/kasa-relay/moved && sudo systemctl start kasa-relay, 통로는 $dns back --apply"' ERR
+  # 통로를 새로 올리는 데 십몇 초가 든다. 서울이 이미 꺼졌으니 복사와 함께 돌린다.
+  say "통로를 집으로 돌린다"; if [ $dry = 1 ]; then $dns move; turned=; else $dns move --apply & turned=$!; fi
   say "자료를 옮긴다"
   if [ $dry = 1 ]; then ctl import </dev/null
   else ssh "$seoul" "sudo -n tar -c -C $state --exclude=./login-vault --exclude=./conversation-archives --exclude=./relay-install $skip --exclude='*.relay-lock' ." | ctl import; fi
   ctl start </dev/null; ctl tunnel-on </dev/null
-  say "주소를 돌린다"; if [ $dry = 1 ]; then $dns move; else $dns move --apply; outside && say "밖에서 답한다" || { say "밖에서 아직 안 답한다"; false; }; fi
+  if [ $dry = 0 ]; then wait "$turned"; outside && say "밖에서 답한다" || { say "밖에서 아직 안 답한다"; false; }; fi
   trap - ERR
   say "설치 폴더를 옮긴다"; if [ $dry = 0 ]; then ssh "$seoul" "sudo -n tar -c -C $state/relay-install ." | ctl add-installs; fi
   ctl seal </dev/null; ctl log 30 </dev/null

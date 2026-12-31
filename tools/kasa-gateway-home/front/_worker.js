@@ -7,10 +7,10 @@ export default {
     url.protocol = 'https:';
     url.host = env.ORIGIN;
     const headers = new Headers(request.headers);
-    // 관문은 이 열쇠가 맞을 때만 접속자 주소를 믿는다. 접속자가 보낸 같은 이름의 값은 덮인다.
+    // 관문은 이 열쇠가 맞을 때만 접속자 주소와 이름을 믿는다. 접속자가 보낸 같은 이름의 값은 덮인다.
     headers.set('x-kasa-front', env.FRONT_KEY || '');
     headers.set('x-kasa-client-ip', request.headers.get('cf-connecting-ip') || '');
-    headers.set('x-forwarded-host', from);
+    headers.set('x-kasa-host', from);
     return fetch(new Request(url, { method: request.method, headers, body: request.body, redirect: 'manual' }), { cf: { cacheTtl: 0, cacheEverything: false } });
   },
 };

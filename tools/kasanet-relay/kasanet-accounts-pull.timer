@@ -1,0 +1,10 @@
+[Unit]
+Description=kasanet domestic relay account allow list pull
+
+[Timer]
+OnBootSec=20
+OnUnitActiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

@@ -2386,7 +2386,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kasa-kasanet-ids-{}", uuid::Uuid::new_v4()));
         let mut gate = account_gate(&dir);
         let allow = dir.join("account-allowlist");
-        gate.kasanet_ids = Arc::new(kasanet::Ids::exporting_to(&allow));
+        let key = "k".repeat(40);
+        gate.kasanet_ids = Arc::new(kasanet::Ids::exporting_to(&allow).with_key(&key));
         let addr = spawn_relay(gate).await;
         let (_, device) = post(addr, "/relay/login", None, serde_json::json!({
             "account":"tester","password":"correct horse","machine_id":"work-mac"
@@ -2403,6 +2404,12 @@ mod tests {
             std::fs::read_to_string(path).unwrap_or_default().lines().filter(|l| !l.starts_with('#')).map(str::to_string).collect()
         };
         assert_eq!(lines(&allow), vec![a.clone(), b.clone()]);
+        // 중계가 다른 서버에 있으면 같은 목록을 열쇠로 받아 간다. 기기 토큰으로는 안 된다.
+        let pull = |bearer: String| reqwest::Client::new().get(format!("http://{addr}/relay/kasanet/allow")).bearer_auth(bearer).send();
+        let pulled = pull(key.clone()).await.unwrap();
+        assert_eq!(pulled.status(), 200);
+        assert_eq!(pulled.text().await.unwrap(), std::fs::read_to_string(&allow).unwrap());
+        assert_eq!(pull(token.clone()).await.unwrap().status(), 401);
         assert_eq!(post(addr, "/relay/logout", Some(&token), serde_json::json!({})).await.0, 200);
         assert!(lines(&allow).is_empty());
         let _ = std::fs::remove_dir_all(&dir);

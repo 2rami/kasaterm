@@ -162,13 +162,19 @@ fn valid_apple_id(value: &str) -> bool {
     value.len() == 10 && value.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
+/// 그룹 읽기는 root 가 놓은 파일만 — 관문이 제 열쇠를 고치지 못하게 root 소유로 두고 전용 그룹에만 읽힌 자리다(docs/home-gateway.md).
+#[cfg(unix)]
+fn private(mode: u32, owner: u32) -> bool {
+    mode & if owner == 0 { 0o037 } else { 0o077 } == 0
+}
+
 fn read_key(path: &Path) -> Result<EcdsaKeyPair, ()> {
     let metadata = std::fs::symlink_metadata(path).map_err(|_| ())?;
     if !metadata.is_file() || metadata.len() > 4096 { return Err(()); }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt as _;
-        if metadata.permissions().mode() & 0o077 != 0 { return Err(()); }
+        use std::os::unix::fs::MetadataExt as _;
+        if !private(metadata.mode(), metadata.uid()) { return Err(()); }
     }
     let text = std::fs::read_to_string(path).map_err(|_| ())?;
     let encoded = text.lines().filter(|line| !line.starts_with("-----")).collect::<String>();
@@ -180,6 +186,13 @@ fn read_key(path: &Path) -> Result<EcdsaKeyPair, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_signing_key_is_readable_by_its_group_only_when_root_owns_it() {
+        assert!(private(0o100600, 501) && private(0o100600, 0) && private(0o100640, 0));
+        assert!(!private(0o100640, 501) && !private(0o100660, 0) && !private(0o100644, 0));
+    }
 
     #[test]
     fn apple_sign_in_and_notifications_bind_claims_to_the_app() {

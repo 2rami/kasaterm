@@ -5,6 +5,8 @@
 //!
 //! - 몸통 `{ids:[64자 16진]}` 이 그 기기의 목록을 통째로 갈아 끼운다. 기기마다 16개, 계정 전체 64개까지 — 넘으면 413.
 //! - 기기가 폐기되면(로그아웃·끊기) 그 id 는 곧바로 내보낸 파일에서 빠진다. 계정이 꺼져도 빠진다.
+//! - 중계가 다른 서버에 있으면 그 서버가 `GET /relay/kasanet/allow` 로 같은 목록을 받아 간다. 나눠 가진 열쇠(`KASA_RELAY_KASANET_KEY`)가
+//!   있어야 하고, 열쇠를 안 정했으면 없는 길이다.
 //! - 내보낸 파일은 id 만 싣는다(공개키라 비밀이 아니다) — 계정·기기 이름은 관문 상태 파일(0600)에만 둔다.
 
 use super::*;
@@ -13,15 +15,19 @@ use serde::Deserialize;
 const MAX_PER_DEVICE: usize = 16;
 const MAX_PER_ACCOUNT: usize = 64;
 const ALLOW_ENV: &str = "KASA_RELAY_KASANET_ALLOW";
+const KEY_ENV: &str = "KASA_RELAY_KASANET_KEY";
 
 pub(super) fn routes() -> Router<Gate> {
-    Router::new().route("/relay/kasanet/ids", axum::routing::post(report))
+    Router::new()
+        .route("/relay/kasanet/ids", axum::routing::post(report))
+        .route("/relay/kasanet/allow", axum::routing::get(allow))
 }
 
 /// 기기 id → 그 기기가 알린 카사넷 id 들.
 pub(super) struct Ids {
     path: Option<PathBuf>,
     export: Option<PathBuf>,
+    key: Option<String>,
     map: Mutex<HashMap<String, Vec<String>>>,
 }
 
@@ -34,12 +40,18 @@ impl Ids {
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         let export = std::env::var_os(ALLOW_ENV).filter(|v| !v.is_empty()).map(PathBuf::from);
-        Self { path, export, map: Mutex::new(map) }
+        Self { path, export, key: crate::front::shared_key(KEY_ENV), map: Mutex::new(map) }
     }
 
     #[cfg(test)]
     pub(super) fn exporting_to(export: &std::path::Path) -> Self {
-        Self { path: None, export: Some(export.to_path_buf()), map: Mutex::default() }
+        Self { path: None, export: Some(export.to_path_buf()), key: None, map: Mutex::default() }
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_key(mut self, key: &str) -> Self {
+        self.key = Some(key.into());
+        self
     }
 
     pub(super) fn remove_devices(&self, ids: &[String]) -> std::io::Result<()> {
@@ -82,9 +94,8 @@ fn write_atomic(path: &std::path::Path, bytes: &[u8], mode: u32) -> std::io::Res
 }
 
 impl Gate {
-    /// 살아 있는 기기의 카사넷 id 를 중계 접근 확인이 읽는 파일로 내놓는다(한 줄에 하나). 파일 자리가 없으면 아무것도 안 한다.
-    pub(super) fn export_kasanet_ids(&self) {
-        let Some(export) = &self.kasanet_ids.export else { return };
+    /// 살아 있는 기기의 카사넷 id. 한 줄에 하나.
+    fn kasanet_allow_list(&self) -> String {
         let live: std::collections::BTreeSet<String> = {
             let devices = self.devices.lock().unwrap();
             let map = self.kasanet_ids.map.lock().unwrap();
@@ -100,10 +111,26 @@ impl Gate {
             text.push_str(&id);
             text.push('\n');
         }
+        text
+    }
+
+    /// 같은 서버의 중계 접근 확인이 읽는 파일로 내놓는다. 파일 자리가 없으면 아무것도 안 한다.
+    pub(super) fn export_kasanet_ids(&self) {
+        let Some(export) = &self.kasanet_ids.export else { return };
+        let text = self.kasanet_allow_list();
         if let Err(e) = write_atomic(export, text.as_bytes(), 0o644) {
             eprintln!("[gateway] 중계 허용 파일을 못 썼다({}): {e}", export.display());
         }
     }
+}
+
+async fn allow(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axum::response::Response {
+    let Some(key) = &gate.kasanet_ids.key else { return StatusCode::NOT_FOUND.into_response() };
+    let shown = headers.get(header::AUTHORIZATION).and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
+    if !shown.is_some_and(|shown| crate::front::same_key(shown, key)) {
+        return json_err(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    ([(header::CACHE_CONTROL, "no-store")], gate.kasanet_allow_list()).into_response()
 }
 
 #[derive(Deserialize)]
