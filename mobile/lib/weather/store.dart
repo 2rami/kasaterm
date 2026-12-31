@@ -38,7 +38,21 @@ class WeatherStore with WidgetsBindingObserver {
   late final Listenable changes = Listenable.merge([settings, cards, focused, reduceTransparency, reduceMotion]);
 
   static const _storage = FlutterSecureStorage();
-  static const _keys = ['weather'];
+  static const keys = ['weather', _extraKey];
+
+  /// 관문은 `weather` 의 칸을 하나하나 검사해, 모르는 칸이 있으면 통째로 거부한다. 뒤에 생긴 칸은 관문이 뜻을 모른 채 넘기는
+  /// 이 열쇠에 따로 싣는다(데스크톱 `schema::split_weather`).
+  static const _extraKey = 'weather_extra';
+  static const _laterFields = {'devices', 'behind'};
+
+  static Map<String, Object?> _toAccount(WeatherSettings settings) {
+    final all = settings.toJson();
+    final extra = {for (final e in all.entries) if (_laterFields.contains(e.key)) e.key: e.value};
+    return {
+      'weather': {for (final e in all.entries) if (!_laterFields.contains(e.key)) e.key: e.value},
+      _extraKey: extra.isEmpty ? null : extra,
+    };
+  }
   static const _channel = MethodChannel('kasaterm/a11y');
 
   /// 검증용: 빌드 때 `KASA_WEATHER`(설정 JSON)를 주면 그 값으로 켜고 계정과 주고받지 않는다.
@@ -109,7 +123,7 @@ class WeatherStore with WidgetsBindingObserver {
     if (api == null || perDevice.value) return;
     final generation = _generation;
     try {
-      final snap = await api.readSyncWith(_keys);
+      final snap = await api.readSyncWith(keys);
       if (generation != _generation) return;
       await _wear(snap);
       syncNote.value = null;
@@ -122,7 +136,8 @@ class WeatherStore with WidgetsBindingObserver {
     _snapshot = snap;
     final raw = snap.settings['weather'];
     if (raw is! Map) return;
-    final next = WeatherSettings.fromJson(raw);
+    final extra = snap.settings[_extraKey];
+    final next = WeatherSettings.fromJson({...raw, if (extra is Map) ...extra});
     if (jsonEncode(next.toJson()) == jsonEncode(settings.value.toJson())) return;
     settings.value = next;
     await _write('settings', next.toJson());
@@ -150,10 +165,10 @@ class WeatherStore with WidgetsBindingObserver {
       await _write('settings', next.toJson());
       if (api == null || perDevice.value || generation != _generation) return;
       try {
-        var snap = _snapshot ?? await api.readSyncWith(_keys);
+        var snap = _snapshot ?? await api.readSyncWith(keys);
         for (var attempt = 0; attempt < 3; attempt++) {
           try {
-            snap = await api.patchSync(snap.revision, {'weather': next.toJson()}, keys: _keys);
+            snap = await api.patchSync(snap.revision, _toAccount(next), keys: keys);
             if (generation == _generation) _snapshot = snap;
             syncNote.value = null;
             return;

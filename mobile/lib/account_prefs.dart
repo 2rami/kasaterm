@@ -170,7 +170,7 @@ class AccountPrefs extends ChangeNotifier {
   Future<void> _sync(int generation) async {
     final api = _api;
     if (api == null || generation != _generation) return;
-    final keys = [...prefs.map((p) => p.key), 'weather'];
+    final keys = [...prefs.map((p) => p.key), ...WeatherStore.keys];
     try {
       var snapshot = await api.readSyncWith(keys);
       if (generation != _generation) return;
