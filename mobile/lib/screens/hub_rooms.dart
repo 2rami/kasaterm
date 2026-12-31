@@ -8,6 +8,7 @@ import '../glyphs.dart';
 import '../hub_activity.dart';
 import '../hub_model.dart';
 import '../look.dart';
+import '../number_keys.dart';
 import '../mark_motion.dart';
 import '../pane_signal.dart';
 import '../server.dart';
@@ -61,6 +62,7 @@ class HubRoomBlock extends StatelessWidget {
     this.open = true,
     this.list = false,
     this.current,
+    this.number,
     this.wrapPane,
     this.onMenu,
     this.onSubagents,
@@ -78,6 +80,10 @@ class HubRoomBlock extends StatelessWidget {
 
   /// 나란히 선 화면의 오른쪽에 열려 있는 칸(`Pane.viewKey`).
   final String? current;
+
+  /// 이 방으로 오는 ⌘숫자. 키보드가 붙어 있을 때만 적는다.
+  final int? number;
+
   /// 이름 줄을 눌렀을 때. 없으면 이름만 선다.
   final VoidCallback? onHead;
   final VoidCallback? onMenu;
@@ -130,6 +136,19 @@ class HubRoomBlock extends StatelessWidget {
                 if (CellMark.of(lead.pane, lead.signal) case final mark?)
                   ConstrainedBox(constraints: const BoxConstraints(maxWidth: 150), child: mark),
               ],
+              if (number case final number?)
+                ValueListenableBuilder(
+                  valueListenable: KeyboardAttached.instance,
+                  builder: (context, attached, _) => attached
+                      ? Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            '⌘$number',
+                            style: theme.textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.6)),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
             ],
           ),
         ),

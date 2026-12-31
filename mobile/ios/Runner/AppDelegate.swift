@@ -1,5 +1,6 @@
 import AuthenticationServices
 import Flutter
+import GameController
 import Network
 import UIKit
 import UniformTypeIdentifiers
@@ -27,6 +28,7 @@ import os
   private var backgroundChannel: FlutterMethodChannel?
   private var graceTask: UIBackgroundTaskIdentifier = .invalid
   private var networkChannel: FlutterMethodChannel?
+  private var keyboardChannel: FlutterMethodChannel?
   private let pathMonitor = NWPathMonitor()
   /// 지난번에 본 망의 모양(상태·인터페이스). 처음 한 번은 지금 상태를 알릴 뿐이라 비교할 것이 없다.
   private var lastPath: String?
@@ -192,6 +194,17 @@ import os
       }
     }
     pathMonitor.start(queue: DispatchQueue(label: "kasaterm.network"))
+    // 하드웨어 키보드가 붙었나(다트 `number_keys.dart`) — 방 이름의 ⌘번호는 이때만 선다.
+    let keyboard = FlutterMethodChannel(name: "kasaterm/keyboard", binaryMessenger: messenger)
+    keyboard.setMethodCallHandler { call, result in
+      call.method == "attached" ? result(GCKeyboard.coalesced != nil) : result(FlutterMethodNotImplemented)
+    }
+    keyboardChannel = keyboard
+    for change in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
+      NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in
+        self?.keyboardChannel?.invokeMethod("changed", arguments: GCKeyboard.coalesced != nil)
+      }
+    }
     // 새 버전 설치(다트 `installRelease`). 앞에 떠 있는 앱은 iOS 가 갈아 끼우지 않아 홈으로 비켜서야 설치가 시작되고,
     // 설치된 앱을 스스로 켤 수는 없어 알림을 남긴다. 비켜서는 공개 API 가 없어 suspend 를 보낸다 — App Store 버전이 아니다.
     // suspend 가 먹지 않는 iOS 면 사파리로 설치 화면을 연다(공개 API 로 앞자리를 내주는 길).

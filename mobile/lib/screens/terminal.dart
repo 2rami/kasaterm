@@ -102,6 +102,13 @@ class TerminalScreen extends StatelessWidget {
     return true;
   }
 
+  /// 맨 앞에 떠 있는 칸(`Pane.viewKey`).
+  static String? get front => _TerminalScreenState._screens
+      .where((s) => s.mounted && (ModalRoute.of(s.context)?.isCurrent ?? false))
+      .lastOrNull
+      ?._pane
+      .viewKey;
+
   @visibleForTesting
   static void forgetDrafts() => _TerminalScreenState._left.clear();
 

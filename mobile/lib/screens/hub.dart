@@ -21,6 +21,7 @@ import '../hub_prefs.dart';
 import '../hub_snapshot.dart';
 import '../look.dart';
 import '../machine_look.dart';
+import '../number_keys.dart';
 import '../server.dart';
 import '../status_style.dart';
 import '../twins_loading.dart';
@@ -50,6 +51,7 @@ import 'hub_swipe.dart';
 import '../glyphs.dart';
 import '../pane_signal.dart';
 import 'pad_split.dart';
+import 'screen_mirror.dart';
 import '../documents/documents_tab.dart';
 
 export '../machine_look.dart' show parseHexColor;
@@ -109,6 +111,9 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   /// 기기마다 마지막으로 연 칸. 아이패드에서 기기를 고르면 오른쪽 판이 거기로 간다.
   final _lastPane = <String, String>{};
 
+  /// 방마다 마지막으로 연 칸 — ⌘숫자가 그리로 돌아간다.
+  final _lastInRoom = <(String, String), String>{};
+
   /// 오른쪽 판에 열어 둔 칸(`Pane.viewKey`) — 그 칸에 테를 두른다.
   String? _beside;
 
@@ -121,6 +126,8 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     PaletteHost.current = this;
     RoomHost.current = this;
     BackgroundGrace.instance.addListener(_graceChanged);
+    HardwareKeyboard.instance.addHandler(_onNumberKey);
+    unawaited(KeyboardAttached.instance.watch());
     if (!widget.offline) {
       _model.addListener(_feedWidget);
       HomeWidgetFeed.instance.pull = _pullForWidget;
@@ -205,6 +212,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     if (identical(PaletteHost.current, this)) PaletteHost.current = null;
     if (identical(RoomHost.current, this)) RoomHost.current = null;
     BackgroundGrace.instance.removeListener(_graceChanged);
+    HardwareKeyboard.instance.removeHandler(_onNumberKey);
     _stopWatchingReleases();
     _model.removeListener(_feedWidget);
     HomeWidgetFeed.instance.drop();
@@ -251,6 +259,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
       for (final r in s.rooms) {
         if (!r.panes.any((p) => p.viewKey == pane.viewKey)) continue;
         _lastPane[s.layoutKey] = pane.viewKey;
+        _lastInRoom[(s.layoutKey, r.layoutKey)] = pane.viewKey;
         unawaited(_model.openRoom(s, r));
       }
     }
@@ -690,6 +699,61 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     _enterDevice(s);
   }
 
+  /// 기기에 서는 방들, 보이는 차례대로. ⌘번호가 이 차례다.
+  List<({HubRoom source, HubRoom room})> _shownRooms(HubSection s) => [
+    for (final source in _model.orderedRooms(s))
+      if (source.visible(_model.view.hidden) case final room when room.panes.isNotEmpty) (source: source, room: room),
+  ];
+
+  bool _onNumberKey(KeyEvent e) {
+    if (e is KeyUpEvent || !mounted) return false;
+    final keys = HardwareKeyboard.instance;
+    final pressed = numberKey(
+      e.physicalKey,
+      alt: keys.isAltPressed,
+      meta: keys.isMetaPressed,
+      ctrl: keys.isControlPressed,
+      shift: keys.isShiftPressed,
+    );
+    if (pressed == null || !_takesKeys) return false;
+    switch (pressed.target) {
+      case NumberKeyTarget.device:
+        final devices = _devices();
+        if (devices.length < 2 || pressed.index >= devices.length) return false;
+        if (e is KeyDownEvent) _keyDevice(devices[pressed.index].key);
+      case NumberKeyTarget.room:
+        final s = _model.shown;
+        final rooms = s == null ? const <({HubRoom source, HubRoom room})>[] : _shownRooms(s);
+        if (pressed.index >= rooms.length) return false;
+        if (e is KeyDownEvent) _keyRoom(s!, rooms[pressed.index]);
+    }
+    return true;
+  }
+
+  /// 허브나 칸 화면이 맨 앞일 때만 듣는다. 다른 기기 화면을 조작하는 중이면 그 기기로 갈 키다.
+  bool get _takesKeys {
+    if (FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<ScreenMirrorScreen>() != null) return false;
+    return (ModalRoute.of(context)?.isCurrent ?? true) || (!PadSplit.isSplit && TerminalScreen.front != null);
+  }
+
+  /// 폰에서 칸을 보던 중이면 목록으로 돌아와 그 기기를 편다.
+  void _keyDevice(String key) {
+    final hub = ModalRoute.of(context);
+    if (hub != null && !hub.isCurrent) Navigator.of(context).popUntil((r) => r == hub);
+    _goToDevice(key);
+  }
+
+  void _keyRoom(HubSection s, ({HubRoom source, HubRoom room}) at) {
+    if (!s.online || widget.offline) {
+      unawaited(_model.openRoom(s, at.source));
+      return;
+    }
+    final last = _lastInRoom[(s.layoutKey, at.source.layoutKey)];
+    final pane = at.room.panes.where((p) => p.viewKey == last).firstOrNull ?? at.room.panes.first;
+    final front = TerminalScreen.front;
+    if (front != pane.viewKey) _open(pane, swap: front != null);
+  }
+
   String _deviceName(HubSection s) =>
       machineName(s.machine ?? _model.rootName ?? '이 기계', route: s.route, local: s.machine == null);
 
@@ -841,9 +905,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
     // 끊긴 방은 끌기·고르기 없이 누르면 마지막으로 본 화면 — 닿지 않는 기기에 화면을 열지 않는다.
     final wrap = s.online && !_shared ? (Pane p, Widget child) => _wrapPane(p, child, online: true) : null;
     final rooms = <Widget>[];
-    for (final (roomIndex, sourceRoom) in _model.orderedRooms(s).indexed) {
-      final room = sourceRoom.visible(_model.view.hidden);
-      if (room.panes.isEmpty) continue;
+    for (final (roomIndex, (source: sourceRoom, :room)) in _shownRooms(s).indexed) {
       final chosen = openKeys.contains(sourceRoom.layoutKey);
       final open = !folds || chosen || _sprung == (s.layoutKey, sourceRoom.layoutKey);
       void menu() => _shared ? null : s.online ? unawaited(_roomSheet(s, sourceRoom)) : explainOffline(context, '방을 고칠');
@@ -855,6 +917,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         open: open,
         list: _model.view.list,
         current: PadSplit.isSplit ? _beside : null,
+        number: roomIndex < 9 ? roomIndex + 1 : null,
         onHead: folds ? () => unawaited(_model.openRoom(s, sourceRoom, open: !chosen)) : menu,
         onMenu: menu,
         onOpen: tap,
