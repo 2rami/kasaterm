@@ -60,6 +60,8 @@ pub(super) struct Device<'a> {
     pub(super) machine: Option<(usize, &'a MachineRow)>,
     /// 계정 명단의 그 기기 — 끊을 때 쓴다.
     pub(super) member: Option<&'a kasa_device::roster::Device>,
+    /// 이 기기가 본진이다.
+    pub(super) home: bool,
     pub(super) look: crate::device_icons::Look,
 }
 
@@ -84,7 +86,7 @@ impl Device<'_> {
         } else {
             self.machine.map_or("연결 상태 확인 필요", |(_, row)| row.status.as_str())
         };
-        status.to_owned()
+        if self.home { format!("{} · {}", crate::native_strings::text(status), crate::native_strings::text(crate::home_base::TITLE)) } else { status.to_owned() }
     }
 
     pub(super) fn address(&self) -> String {
@@ -136,13 +138,16 @@ pub(super) fn list(s: &Snapshot) -> Vec<Device<'_>> {
             .unwrap_or("이 기기");
         let shown = name.and_then(|row| row.name.as_deref()).filter(|name| !name.is_empty())
             .unwrap_or(if label.is_empty() { "이름 없는 연결" } else { label });
+        let member = s.roster.devices.iter().find(|d| !d.current && d.waiting.is_none() && d.kind == "desktop" && d.machine_id.is_some() && d.machine_id == id);
+        let own = s.roster.devices.iter().find(|d| d.current).filter(|_| machine.is_none() && name.is_none_or(|row| row.local));
         Device {
             key: name.map_or_else(|| label.to_owned(), |row| row.id.clone()),
             label,
             shown,
             name,
             machine,
-            member: s.roster.devices.iter().find(|d| !d.current && d.waiting.is_none() && d.kind == "desktop" && d.machine_id.is_some() && d.machine_id == id),
+            member,
+            home: member.or(own).is_some_and(|d| s.roster.is_home(d)),
             look: crate::device_icons::look(label),
         }
     }).collect();
@@ -154,6 +159,7 @@ pub(super) fn list(s: &Snapshot) -> Vec<Device<'_>> {
         name: None,
         machine: None,
         member: Some(phone),
+        home: false,
         look: crate::device_icons::look(phone.name()),
     }));
     devices
@@ -164,11 +170,17 @@ pub(super) fn cut_row(s: &Snapshot, member: &kasa_device::roster::Device) -> (&'
     use crate::join::Press;
     let id = member.device_id.clone();
     if s.join_cut.as_ref() == Some(&id) {
-        ("이 기기를 끊을까요?", "이 기기만 못 들어와요. 다른 기기는 그대로예요",
+        ("이 기기를 끊을까요?", if s.roster.is_home(member) { "이 기기는 못 들어오고 본진도 없어져요" } else { "이 기기만 못 들어와요. 다른 기기는 그대로예요" },
             vec![("취소", SettingsAction::Join(Press::AskCut(id.clone()))), ("끊기", SettingsAction::Join(Press::Cut(id)))])
     } else {
         ("계정 연결", "같은 계정으로 이어졌어요", vec![("이 기기 끊기", SettingsAction::Join(Press::AskCut(id)))])
     }
+}
+
+/// 허락하면서 본진으로도 삼을지 물을 수 있나 — 문 앞에 컴퓨터 한 대가 섰을 때만. 여럿이면 어느 것인지 헷갈린다.
+pub(super) fn may_be_home(s: &Snapshot) -> bool {
+    let asking = s.roster.asking();
+    s.roster.homes && asking.len() == 1 && asking[0].waiting.is_some() && asking[0].home_id().is_some()
 }
 
 /// 문 앞에 선 기기와 아직 안 이어진 컴퓨터 한 줄 — (제목, 설명, 이름, 단추들). 마지막이 주 단추다.
@@ -238,8 +250,12 @@ pub(super) fn paint(
             flat_row(g, x, *y, w, &title, &detail, right - x);
             *y += ROW_H;
         }
+        if may_be_home(s) {
+            toggle_row(g, s, hits, x, y, w, JOIN_HOME, s.join_home, SettingsAction::Home(crate::home_base::Press::WithJoin));
+        }
         *y += 12.0;
     }
+    paint_home(g, s, hits, x, y, w);
     section_title(g, x, *y, "내 기기", "");
     *y += 54.0;
     let devices = list(s);
@@ -258,6 +274,42 @@ pub(super) fn paint(
 }
 
 const DEVICE_H: f32 = 52.0;
+pub(super) const JOIN_HOME: &str = "이 기기를 본진으로";
+
+/// 본진 한 줄. 고르는 판은 맥에서 시트로 뜨고 여기서는 줄 아래에 펼쳐진다.
+fn paint_home(g: &mut gpu::GpuRenderer, s: &Snapshot, hits: &mut Vec<Hit>, x: f32, y: &mut f32, w: f32) {
+    use crate::home_base::{self, Press};
+    let Some((name, note, label, bad, _)) = home_base::row(&s.roster) else { return };
+    section_title(g, x, *y, home_base::TITLE, "");
+    *y += 54.0;
+    let right = if s.home.is_none() { trailing(g, s, hits, x + w, *y, label, SettingsAction::Home(Press::Open)) } else { x + w };
+    flat_row(g, x, *y, w, &name, &note, right - x);
+    if bad { g.queue_icon("triangle-alert", right - 22.0, *y + (ROW_H - 14.0) / 2.0, 14.0, theme::danger()); }
+    *y += ROW_H;
+    if let Some(view) = &s.home {
+        for choice in &view.choices {
+            let mut right = x + w;
+            if choice.picked {
+                g.queue_icon("check", right - 18.0, *y + (ROW_H - 16.0) / 2.0, 16.0, theme::accent());
+                right -= 26.0;
+            } else if choice.usable {
+                right = trailing(g, s, hits, right, *y, "고르기", SettingsAction::Home(Press::Pick(choice.id)));
+            }
+            let name = if choice.best { format!("{} · {}", crate::native_strings::text(&choice.name), crate::native_strings::text("추천")) } else { choice.name.clone() };
+            flat_row(g, x + 16.0, *y, w - 16.0, &name, &choice.note, right - x - 16.0);
+            *y += ROW_H;
+        }
+        plain_hint(g, x + 16.0, y, w - 16.0, home_base::PRIVACY);
+        let buttons = view.buttons();
+        let last = buttons.len() - 1;
+        let mut right = x + w;
+        for (at, (label, press, enabled)) in buttons.into_iter().enumerate().rev() {
+            if enabled { right = trailing_as(g, s, hits, right, *y, label, SettingsAction::Home(press), at == last); }
+        }
+        *y += ROW_H;
+    }
+    *y += 12.0;
+}
 
 /// 기기 색을 입히는 정도. 눈금은 이름·지금 값·끄는 동작이 한 벌이라 맥 폼과 여기가 같은 목록을 쓴다.
 pub(super) fn tint_levels(tint: crate::device_tint::DeviceTint) -> Vec<(&'static str, RangeSetting, u8)> {

@@ -97,6 +97,7 @@ abstract final class Glyphs {
   static IconData get history => _apple ? CupertinoIcons.clock : Icons.history;
   static IconData get horizontal_rule => _apple ? CupertinoIcons.minus : Icons.horizontal_rule;
   static IconData get image_outlined => _apple ? CupertinoIcons.photo : Icons.image_outlined;
+  static IconData get home_outlined => _apple ? CupertinoIcons.house : Icons.home_outlined;
   static IconData get info_outline => _apple ? CupertinoIcons.info_circle : Icons.info_outline;
   static IconData get insert_drive_file_outlined => _apple ? CupertinoIcons.doc : Icons.insert_drive_file_outlined;
   static IconData get inventory_2_rounded => _apple ? CupertinoIcons.archivebox : Icons.inventory_2_rounded;
@@ -107,6 +108,7 @@ abstract final class Glyphs {
   static IconData get laptop_outlined => _apple ? CupertinoIcons.device_laptop : Icons.laptop_outlined;
   static IconData get light_mode_outlined => _apple ? CupertinoIcons.sun_max : Icons.light_mode_outlined;
   static IconData get link => _apple ? CupertinoIcons.link : Icons.link;
+  static IconData get route_outlined => _apple ? CupertinoIcons.arrow_branch : Icons.route_outlined;
   static IconData get link_off_rounded => _apple ? CupertinoIcons.link : Icons.link_off_rounded;
   static IconData get lock_outlined => _apple ? CupertinoIcons.lock_fill : Icons.lock_outlined;
   static IconData get lock_open_outlined => _apple ? CupertinoIcons.lock_open : Icons.lock_open_outlined;

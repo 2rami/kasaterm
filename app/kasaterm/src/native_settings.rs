@@ -1068,6 +1068,9 @@ pub(crate) struct Snapshot {
     pub(crate) machine_edit: Option<devices::Editor>,
     pub(crate) phone_setup: Option<phone_setup::View>,
     pub(crate) roster: kasa_device::roster::State,
+    /// 본진 고르는 판(맥은 시트로 뜬다).
+    pub(crate) home: Option<crate::home_base::View>,
+    pub(crate) join_home: bool,
     /// 끊을지 묻고 있는 기기(`join::Press::AskCut`).
     pub(crate) join_cut: Option<String>,
     pub(crate) machines: Arc<Vec<MachineRow>>,
@@ -1359,6 +1362,8 @@ impl App {
             machine_edit: self.machine_edit.clone(),
             phone_setup: self.phone_setup_view(),
             roster: kasa_device::roster::state(),
+            home: self.home_view(),
+            join_home: self.join_home,
             join_cut: self.join_cut.clone(),
             machines: cache.machines.clone(),
             device_names: cache.device_names.clone(),
@@ -3135,7 +3140,7 @@ fn category_matches(cat: SettingsCat, query: &str) -> bool {
         SettingsCat::Accounts => "계정 로그인 로그아웃 비밀번호 패스워드 oauth kasa 구글 github 프로필 account login password profile",
         SettingsCat::Claude => "클로드 claude 코덱스 codex 계정 로그인 재인증 자동 전환 한도 사용량 차례 순서 기본 에이전트 소환 섞기 섞어 부르기 권한 상태줄 account login order permission summon mix",
         SettingsCat::Students | SettingsCat::Theme => "학생 캐릭터 이름 호칭 부를 이름 말투 페르소나 스프라이트 테마 character persona sprite theme",
-        SettingsCat::Machines => "기기 아이콘 기기 연결 기기 추가 기기 이름 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr 기기 배경 기기 색 기기 날씨 색 날씨 device connection machine phone install download iphone ipad keychain secret",
+        SettingsCat::Machines => "본진 서버 역할 중계 거쳐 home base relay 기기 아이콘 기기 연결 기기 추가 기기 이름 현재 이 기기 다른 기기 컴퓨터 맥미니 서버 ssh 주소 폰 앱 설치 받기 다운로드 아이폰 아이패드 qr 기기 배경 기기 색 기기 날씨 색 날씨 device connection machine phone install download iphone ipad keychain secret",
         SettingsCat::Feedback => "피드백 문의 오류 버그 문제 제안 feedback bug report",
     };
     let haystack = search_text(&format!("{title} {detail} {aliases}"));
@@ -5139,6 +5144,15 @@ fn machine_status(
     }
 }
 
+/// 본진을 거쳐 이어진 기기는 그렇다고 말한다 — 본진이 꺼지면 같이 끊긴다.
+fn through_home(status: String, machine: Option<&serde_json::Value>) -> String {
+    let home = machine.is_some_and(|m| m["path"].as_str() == Some("kasanet-home"));
+    match status.strip_prefix("연결됨").filter(|_| home) {
+        Some(rest) => format!("본진을 거쳐 연결됨{rest}"),
+        None => status,
+    }
+}
+
 // 페인트는 자주 반복되므로 명부 읽기는 설정 캐시를 갱신하는 느린 틱에만 둔다.
 fn machines_view() -> Vec<MachineRow> {
     if crate::verification_run()
@@ -5196,7 +5210,7 @@ fn machines_view() -> Vec<MachineRow> {
             let build = hit.and_then(|m| m.get("build")).and_then(|v| v.as_str());
             let status = if e.get("account_sync_unresolved").and_then(serde_json::Value::as_bool) == Some(true) {
                 "로컬 SSH 연결 설정 필요".to_string()
-            } else { machine_status(online, build_match, build, ago) };
+            } else { through_home(machine_status(online, build_match, build, ago), hit) };
             let key = e
                 .get("key")
                 .and_then(|v| v.as_str())
@@ -5239,7 +5253,7 @@ fn machines_view() -> Vec<MachineRow> {
             machine_id: machine.machine_id.clone(),
             label: machine.label.clone(),
             ssh: String::new(),
-            status: machine_status(online, build_match, build, hit.and_then(|m| m.get("ago_secs")?.as_u64())),
+            status: through_home(machine_status(online, build_match, build, hit.and_then(|m| m.get("ago_secs")?.as_u64())), hit),
             online,
             build_match,
             sync_target: String::new(),

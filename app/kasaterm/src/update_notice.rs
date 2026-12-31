@@ -291,6 +291,10 @@ impl App {
                 self.join_answer(allow);
                 return;
             }
+            Action::Home(choose) => {
+                self.home_answer(choose);
+                return;
+            }
             Action::Share(consent) => {
                 self.share_consent(consent);
                 return;
@@ -302,6 +306,10 @@ impl App {
             }
             Action::Dismiss if self.join_asked.is_some() => {
                 self.join_later();
+                return;
+            }
+            Action::Dismiss if self.home_asked => {
+                self.home_answer(false);
                 return;
             }
             Action::Dismiss => {

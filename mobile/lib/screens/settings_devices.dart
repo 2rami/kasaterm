@@ -41,7 +41,7 @@ class DeviceSettingsScreen extends StatelessWidget {
               title: api == null ? '주소로 연결' : '계정으로 연결',
               detail: api == null ? server.root.host : null,
             ),
-            if (api != null) DeviceRosterGroups(),
+            if (api != null) DeviceRosterGroups(server: server),
             for (final (i, (title, footer, rows)) in groups.indexed)
               SettingsGroup(title: title, footer: footer, children: rows(i)),
           ],

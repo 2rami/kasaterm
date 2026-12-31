@@ -21,8 +21,12 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
             group.push(Row::new(title, detail, Some(Control::Buttons(buttons)))
                 .icon(RowArt::new(device_art::art(device_art::Kind::Plate, &look.icon, look.tint), f64::from(device_art::PLATE))));
         }
+        if devices::may_be_home(s) {
+            group.push(Row::new(devices::JOIN_HOME, "", Some(Control::Switch { on: s.join_home, toggle: SettingsAction::Home(crate::home_base::Press::WithJoin) })).inset());
+        }
         groups.push(group);
     }
+    groups.extend(home(s));
     groups.extend([device_list(s), tint(s), add(s)]);
     if let Some(editor) = s.machine_edit.as_ref().filter(|editor| editor.original.is_none() && !editor.deleting) {
         let mut group = Group::new(Some("주소로 연결"));
@@ -34,6 +38,20 @@ pub(super) fn appkit_page(s: &Snapshot) -> Page {
     }
     groups.push(disk_guard(s));
     Page { note: None, groups }
+}
+
+/// 본진 한 줄. 고르는 판은 설정 창에 붙는 시트다(`macos_ui::popover_sheet`).
+fn home(s: &Snapshot) -> Option<Group> {
+    let (name, note, button, bad, label) = crate::home_base::row(&s.roster)?;
+    let icon = match label {
+        Some(label) => {
+            let look = crate::device_icons::look(&label);
+            RowArt::new(device_art::art(device_art::Kind::Plate, &look.icon, look.tint), f64::from(device_art::PLATE))
+        }
+        None => plate("server"),
+    };
+    let row = Row::new(name, note, Some(Control::Buttons(vec![Button::new(button, SettingsAction::Home(crate::home_base::Press::Open))]))).icon(icon);
+    Some(Group::new(Some(crate::home_base::TITLE)).row(if bad { row.warn() } else { row }))
 }
 
 fn device_list(s: &Snapshot) -> Group {

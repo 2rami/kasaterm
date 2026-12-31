@@ -10,6 +10,7 @@ import 'claude_login.dart';
 import 'conversation.dart' show ModLive;
 import 'device_shape.dart' show originFrom;
 import 'device_tint.dart';
+import 'home_fit.dart';
 import 'kasanet.dart';
 import 'kasanet_native.dart';
 import 'machine_look.dart';
@@ -755,6 +756,21 @@ class Server {
 
   /// 입구 길이 직통이 아니라 국내 자체 중계인가.
   bool relayedOf(String? machine) => _kasanet?.relayedOf(machine) ?? false;
+
+  /// 입구 길이 본진을 거치는가.
+  bool viaHomeOf(String? machine) => _kasanet?.viaHomeOf(machine) ?? false;
+
+  /// 입구로 가는 길의 이름.
+  String wayOf(String? machine) => viaHomeOf(machine) ? '본진 거침' : relayedOf(machine) ? '국내 중계' : '직통';
+
+  /// 그 기계가 스스로 잰 본진 될 만함(`/version` 의 `kasanet.home`). 닿지 않거나 옛 버전이면 null.
+  Future<HomeFit?> homeFit(String machine) async {
+    final res = await _client.get(uri('version', machine: machine)).timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) return null;
+    final body = jsonDecode(utf8.decode(res.bodyBytes));
+    final node = body is Map ? body['kasanet'] : null;
+    return HomeFit.fromJson(node is Map ? node['home'] : null);
+  }
 
   /// 관문이 확인해 주는 값(`machines` 의 살아 있는 기계 목록)과 카사넷 자체를 배우는 길은 늘 관문으로.
   static bool _gatewayOnly(String path) =>

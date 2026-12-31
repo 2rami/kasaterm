@@ -138,10 +138,13 @@ impl App {
         };
         self.join_cut = None;
         settled(|set| set.insert(id.clone()));
+        let home = std::mem::take(&mut self.join_home) && allow;
+        let home = roster::state().devices.iter().find(|device| home && device.device_id == id).and_then(Device::home_id);
         let proxy = self.proxy.clone();
         std::thread::spawn(move || {
-            if let Err(why) = roster::decide(&id, allow) {
-                settled(|set| set.remove(&id));
+            let done = roster::decide(&id, allow);
+            if done.is_err() { settled(|set| set.remove(&id)); }
+            if let Err(why) = done.and_then(|()| home.map_or(Ok(()), |id| roster::choose_home(Some(id)))) {
                 let _ = proxy.send_event(UserEvent::SocketToast(why));
             }
             let _ = proxy.send_event(UserEvent::Roster);
@@ -172,6 +175,7 @@ impl App {
     /// 검증 앱 — `KASATERM_JOIN_RIG_BUTTON=<단추 이름>` 이면 알림이 선 지 2.5초 뒤 그 단추를 누른다.
     pub(crate) fn join_rig(&mut self) {
         self.join_rig_cut();
+        self.home_rig();
         thread_local! { static SINCE: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) }; }
         let Ok(wanted) = std::env::var("KASATERM_JOIN_RIG_BUTTON") else { return };
         if !crate::verification_run() { return; }

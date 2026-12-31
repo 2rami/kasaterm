@@ -31,6 +31,8 @@ class FakeNode implements KasanetNative, KasanetSigner {
   @override
   KasanetPath? state(int port) => null;
   @override
+  bool home(String peerJson) => true;
+  @override
   void networkChanged() {}
   @override
   String? get lastError => null;
@@ -43,6 +45,10 @@ class FakeGate {
   /// 이 열쇠를 전에 허락한 적이 있다.
   bool known = false;
   final List<(String, Map<String, dynamic>?)> calls = [];
+
+  /// 본진을 아는 관문.
+  bool homes = false;
+  String? home;
   List<Map<String, dynamic>> devices = [];
 
   http.Response answer(http.Request request) {
@@ -60,7 +66,11 @@ class FakeGate {
     if (path == '/relay/roster') {
       return json(waiting
           ? {'ok': true, 'state': 'waiting', 'asked': [{'label': '회사 맥북', 'kind': 'desktop', 'online': true}, {'label': '맥미니', 'online': false}]}
-          : {'ok': true, 'state': 'member', 'devices': devices});
+          : {'ok': true, 'state': 'member', 'devices': devices, if (homes) 'home': home});
+    }
+    if (path == '/relay/roster/home') {
+      home = (jsonDecode(request.body) as Map)['id'] as String?;
+      return json({'ok': true});
     }
     if (path.startsWith('/relay/roster/devices/')) {
       devices.removeWhere((d) => d['device_id'] == path.split('/').last);
@@ -81,6 +91,13 @@ class FakeGate {
         client: MockClient((_) async => waiting ? http.Response('{"error":"approval_pending"}', 503) : http.Response('{"name":"desktop","owner":true}', 200))),
   );
 }
+
+/// 기기들이 스스로 잰 값을 답하는 서버.
+Server desk({Map<String, Object?>? fit}) => Server.account(
+  session(),
+  connectDirect: false,
+  client: MockClient((_) async => http.Response(jsonEncode({'kasanet': {'id': 'x', 'home': ?fit}}), 200)),
+);
 
 Map<String, dynamic> row(String id, {int? waiting, String kind = 'desktop', String label = '거실 PC', bool node = true, bool current = false}) => {
   'device_id': id,
@@ -159,13 +176,18 @@ void main() {
       joins.bind(session());
       await joins.refresh();
     });
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DeviceRosterGroups(joins: joins)))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DeviceRosterGroups(server: desk(), joins: joins)))));
     expect(find.text('「거실 PC」 기기가 들어오려고 해요'), findsOneWidget);
     expect(find.text('사용 중 · 이 기기'), findsOneWidget);
     await tester.tap(find.byKey(const Key('member-dev_office')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('device-home')), findsNothing, reason: '본진을 모르는 관문');
+    await tester.tap(find.byKey(const Key('device-cut')));
+    await tester.pumpAndSettle();
     expect(find.text('「회사 맥북」 기기를 끊을까요?'), findsOneWidget);
     await tester.tap(find.text('취소'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
     await tester.pumpAndSettle();
     expect(gate.calls.where((c) => c.$1.endsWith('dev_office')), isEmpty);
     await tester.tap(find.byKey(const Key('join-dev_new')));
@@ -188,5 +210,55 @@ void main() {
     expect(await joins.refresh(), false);
     expect(joins.roster.devices, isEmpty);
     joins.dispose();
+  });
+
+  Future<(FakeGate, DeviceJoins)> homes(WidgetTester tester, {required Map<String, Object?>? fit, String? home}) async {
+    final gate = FakeGate()
+      ..waiting = false
+      ..homes = true
+      ..home = home
+      ..devices = [row('dev_home', label: '집 맥북'), row('dev_me', kind: 'phone', current: true)];
+    final joins = DeviceJoins(api: (s) => gate.api(s.origin, s), node: FakeNode.new, every: const Duration(minutes: 9));
+    addTearDown(joins.dispose);
+    await tester.runAsync(() async {
+      joins.bind(session());
+      await joins.refresh();
+    });
+    final server = desk(fit: fit);
+    addTearDown(server.close);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: DeviceRosterGroups(server: server, joins: joins)))));
+    await tester.tap(find.byKey(const Key('member-dev_home')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    return (gate, joins);
+  }
+
+  testWidgets('a computer that stays on and can be reached becomes the home from its own page', (tester) async {
+    final (gate, joins) = await homes(tester, fit: {'power': 'always', 'reach': true});
+    expect(find.text('늘 켜짐 · 밖에서 닿음'), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.byType(Switch));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(gate.home, 'b' * 64);
+    expect(joins.roster.home?.id, 'dev_home');
+    expect(find.textContaining('본진 · 연결됨'), findsOneWidget);
+    joins.bind(null);
+  });
+
+  testWidgets('a computer nobody can reach from outside says so and cannot be chosen', (tester) async {
+    final (_, joins) = await homes(tester, fit: {'power': 'always', 'reach': false});
+    expect(find.text('밖에서 안 닿아요'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    joins.bind(null);
+  });
+
+  testWidgets('an old version cannot be the home', (tester) async {
+    final (_, joins) = await homes(tester, fit: null);
+    expect(find.text('카사텀을 업데이트하면 쓸 수 있어요'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+    joins.bind(null);
   });
 }

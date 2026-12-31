@@ -12,13 +12,14 @@ use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kasa_net::iroh::endpoint::presets;
-use kasa_net::iroh::{Endpoint, EndpointId};
+use kasa_net::iroh::protocol::RouterBuilder;
+use kasa_net::iroh::{Endpoint, EndpointAddr, EndpointId};
 use kasa_net::trust::{self, Act, Statement, Subject};
-use kasa_net::{identity, peer, relay, AllowList, Link, LinkState, RelayTrust, Route};
+use kasa_net::{identity, peer, relay, AllowList, Detour, Link, LinkState, RelayTrust, Route};
 
 struct Entrance {
     route: Route,
@@ -32,6 +33,9 @@ struct Node {
     links: HashMap<EndpointId, Link>,
     /// 입구 로컬 포트 → 입구. 같은 데스크톱(같은 id)을 다시 열면 같은 입구를 준다.
     entrances: HashMap<u16, Entrance>,
+    /// 본진(`kasa_net::home`)과 그리로 돌아가는 길. 길은 뒤에서 열려 잠깐 비어 있다.
+    home: Option<EndpointId>,
+    detour: Option<Arc<Detour>>,
 }
 
 static NODE: Mutex<Option<Node>> = Mutex::new(None);
@@ -126,8 +130,88 @@ fn start(path: &Path) -> i32 {
         trust: relay::relay_trust(&own_relays),
         links: HashMap::new(),
         entrances: HashMap::new(),
+        home: None,
+        detour: None,
     });
     0
+}
+
+/// 둘이 곧장 안 이어질 때 거쳐 갈 본진을 정한다. `peer_json` 은 본진 `/version` 의 `kasanet` 칸, 빈 글이면 거둔다.
+/// 이 폰이 본진에 등록돼 있어야 길이 선다. 0 성공, -1 실패.
+///
+/// # Safety
+/// `peer_json` 은 NUL 로 끝나는 C 문자열이어야 한다.
+#[no_mangle]
+pub unsafe extern "C" fn kasanet_home(peer_json: *const c_char) -> i32 {
+    let Some(text) = arg(peer_json) else {
+        return fail("kasanet: 본진 주소가 없다");
+    };
+    let text = text.trim().to_owned();
+    guarded(-1, move || home(&text))
+}
+
+fn home(text: &str) -> i32 {
+    let addr = if text.is_empty() {
+        None
+    } else {
+        match serde_json::from_str(text).ok().and_then(|v| peer::addr_from_json(&v)) {
+            Some(addr) => Some(addr),
+            None => return fail("kasanet: 본진 주소를 못 읽었다"),
+        }
+    };
+    let mut slot = NODE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(n) = slot.as_mut() else {
+        return fail("kasanet: 아직 안 떴다");
+    };
+    let id = addr.as_ref().map(|addr| addr.id);
+    if id == n.home {
+        if let (Some(addr), Some(link)) = (addr, id.and_then(|id| n.links.get(&id))) {
+            link.set_addr(addr);
+        }
+        return 0;
+    }
+    n.home = id;
+    let _rt = n.rt.enter();
+    if let Some(old) = n.detour.take() {
+        let links: Vec<Link> = n.links.values().cloned().collect();
+        n.rt.spawn(async move { old.close(links).await });
+    }
+    let Some(addr) = addr else { return 0 };
+    let link = n.link_to(addr);
+    let key = n.endpoint.secret_key().clone();
+    n.rt.spawn(async move {
+        let way = Detour::open(key, &AllowList::default(), link, None::<fn(RouterBuilder) -> RouterBuilder>).await;
+        let mut slot = NODE.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(n) = slot.as_mut().filter(|n| n.home == id) else { return };
+        match way {
+            Ok(way) => {
+                n.links.values().for_each(|link| way.mind(link));
+                n.detour = Some(Arc::new(way));
+            }
+            // 다음에 다시 부르면 처음부터 연다.
+            Err(e) => {
+                n.home = None;
+                fail(format!("kasanet: 본진 길: {e:#}"));
+            }
+        }
+    });
+    0
+}
+
+impl Node {
+    /// 이 상대와의 길. 이미 있으면 주소만 새로 고친다. 런타임 안에서 부른다.
+    fn link_to(&mut self, addr: EndpointAddr) -> Link {
+        if let Some(link) = self.links.get(&addr.id) {
+            link.set_addr(addr);
+            return link.clone();
+        }
+        let link = Link::start(self.endpoint.clone(), addr, self.trust.clone());
+        self.links.insert(link.id(), link.clone());
+        if let Some(way) = &self.detour {
+            way.mind(&link);
+        }
+        link
+    }
 }
 
 /// 이 폰의 EndpointId. 떠 있지 않으면 NULL.
@@ -212,17 +296,7 @@ fn open(text: &str) -> i32 {
         return fail("kasanet: 제 자신이다");
     }
     let _rt = n.rt.enter();
-    let link = match n.links.get(&addr.id) {
-        Some(link) => {
-            link.set_addr(addr);
-            link.clone()
-        }
-        None => {
-            let link = Link::start(n.endpoint.clone(), addr, n.trust.clone());
-            n.links.insert(link.id(), link.clone());
-            link
-        }
-    };
+    let link = n.link_to(addr);
     // 데스크톱 앱이 다른 포트로 다시 떴으면 같은 입구가 새 포트로 잇는다.
     if let Some((local, e)) = n.entrances.iter().find(|(_, e)| e.link.id() == link.id()) {
         e.route.set_link(link, port);
@@ -238,8 +312,8 @@ fn open(text: &str) -> i32 {
     i32::from(local)
 }
 
-/// 입구의 지금 길. `{"path":"direct"|"kasa_relay"|"relay"|"down","rtt_ms":N|null,"carried":N,"error":"…"|null}`.
-/// 입구가 없으면 NULL. `direct`(직통)·`kasa_relay`(국내 자체 중계)일 때만 입구로 보낸다. `relay` 는 n0 공용 중계뿐이다.
+/// 입구의 지금 길. `{"path":"direct"|"kasa_relay"|"home"|"relay"|"down","rtt_ms":N|null,"carried":N,"error":"…"|null}`.
+/// 입구가 없으면 NULL. `direct`(직통)·`kasa_relay`(국내 자체 중계)·`home`(본진을 거침)일 때만 입구로 보낸다. `relay` 는 n0 공용 중계뿐이다.
 #[no_mangle]
 pub extern "C" fn kasanet_state(local_port: u16) -> *mut c_char {
     guarded(std::ptr::null_mut(), || {
@@ -250,6 +324,7 @@ pub extern "C" fn kasanet_state(local_port: u16) -> *mut c_char {
         let (path, rtt) = match e.link.state() {
             LinkState::Direct { rtt } => ("direct", Some(rtt.as_millis() as u64)),
             LinkState::TrustedRelay { rtt } => ("kasa_relay", Some(rtt.as_millis() as u64)),
+            LinkState::Home { rtt } => ("home", Some(rtt.as_millis() as u64)),
             LinkState::Relay => ("relay", None),
             LinkState::Down => ("down", None),
         };
@@ -273,7 +348,7 @@ pub extern "C" fn kasanet_close(local_port: u16) {
         if let Some(e) = n.entrances.remove(&local_port) {
             let id = e.link.id();
             drop(e);
-            if !n.entrances.values().any(|x| x.link.id() == id) {
+            if n.home != Some(id) && !n.entrances.values().any(|x| x.link.id() == id) {
                 n.links.remove(&id);
             }
         }
@@ -303,10 +378,12 @@ pub extern "C" fn kasanet_stop() {
             endpoint,
             links,
             entrances,
+            detour,
             ..
         } = n;
         {
             let _rt = rt.enter();
+            drop(detour);
             drop(entrances);
             drop(links);
         }

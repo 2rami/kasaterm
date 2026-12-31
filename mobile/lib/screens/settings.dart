@@ -646,7 +646,7 @@ class _AccountCard extends StatelessWidget {
 
   /// 곧장 닿으면 초록, 관문을 거치면 주의색 점.
   ({String text, Color dot}) _path() {
-    final way = server.relayedOf(null) ? '국내 중계' : '직통';
+    final way = server.wayOf(null);
     return switch (server.pathOf(null)) {
       (true, final int ms) => (text: '$way ${ms}ms', dot: StatusStyle.success),
       (true, null) => (text: way, dot: StatusStyle.success),

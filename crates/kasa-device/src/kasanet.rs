@@ -25,11 +25,14 @@ use kasa_net::iroh::{Endpoint, EndpointId, SecretKey};
 use kasa_net::{fwd, identity, peer, AllowList, FwdServer, Link, LinkState, RelayTrust, Route};
 use serde_json::Value;
 
+pub mod fit;
+pub mod home;
+
 /// 끄는 스위치. `0`·`off` 면 엔드포인트를 띄우지 않고 모든 길이 예전 그대로다.
 const OFF_ENV: &str = "KASATERM_KASANET";
 /// 검증 전용 — 이 밀리초 뒤 엔드포인트를 닫아 「직통이 끊기면 ssh 로 돌아가는가」를 본다.
 const STOP_AFTER_ENV: &str = "KASATERM_KASANET_STOP_MS";
-/// 검증 리그용 — UDP 를 이 주소(예: `127.0.0.1:0`)에만 연다. 서명 안 된 디버그 앱이 0.0.0.0 을 열면 macOS 방화벽이
+/// 검증 리그용 — UDP 를 이 주소들(예: `127.0.0.1:0`, 쉼표로 여럿)에만 연다. 한쪽은 v4, 한쪽은 `[::1]:0` 만 열면 둘은 곧장 못 만난다. 서명 안 된 디버그 앱이 0.0.0.0 을 열면 macOS 방화벽이
 /// 사람 화면에 묻기 창을 띄우고, 답하기 전까지 들어오는 UDP 를 막아 직통이 안 선다(2026-09-29 리그에서 중계만 잡힘).
 const BIND_ENV: &str = "KASATERM_KASANET_BIND";
 
@@ -148,12 +151,15 @@ pub async fn start(mcp_port: u16) {
     let own_relays = kasa_net::relay::own_relays();
     let mut builder = kasa_net::builder(presets::Minimal, key, &allow)
         .relay_mode(kasa_net::relay::relay_mode(&own_relays));
-    let rig_bind = std::env::var(BIND_ENV).ok().and_then(|v| v.trim().parse::<SocketAddr>().ok());
+    let rig_bind: Vec<SocketAddr> = std::env::var(BIND_ENV).unwrap_or_default().split(',').filter_map(|v| v.trim().parse().ok()).collect();
     // 루프백 리그는 공유기에 묻지 않는다 — UPnP 찾기·매핑·정리가 0.0.0.0 UDP 를 열어 Windows 방화벽이 사람 화면에
     // 「이 앱에 액세스를 허용할까요」를 띄운다(2026-11-16 Windows 리그). 루프백 길에는 공유기 매핑이 쓸모도 없다.
-    let loopback_rig = rig_bind.is_some_and(|a| a.ip().is_loopback());
-    if let Some(at) = rig_bind {
-        builder = match builder.clear_ip_transports().bind_addr(at) {
+    let loopback_rig = !rig_bind.is_empty() && rig_bind.iter().all(|a| a.ip().is_loopback());
+    if !rig_bind.is_empty() {
+        builder = builder.clear_ip_transports();
+    }
+    for at in rig_bind {
+        builder = match builder.bind_addr(at) {
             Ok(b) => b,
             Err(e) => {
                 eprintln!("[kasanet] {BIND_ENV}={at} 로 못 묶는다: {e}");
@@ -210,6 +216,7 @@ pub async fn start(mcp_port: u16) {
     }
     tokio::spawn(sweep_phones());
     tokio::spawn(log_phone_paths());
+    tokio::spawn(fit::watch());
     tokio::spawn(crate::roster::run());
     if !loopback_rig {
         tokio::spawn(report_ids());
@@ -346,6 +353,7 @@ pub fn info() -> Option<Value> {
     if let Some(id) = local_view_id() {
         v["view_id"] = id.to_string().into();
     }
+    v["home"] = fit::own().to_json();
     Some(v)
 }
 
@@ -453,6 +461,10 @@ pub fn learn(base: &str, kasanet: &Value) {
     }
     learn_screen_node(n, base, kasanet.get("screen_node"));
     learn_view(n, base, kasanet.get("view_id"));
+    if let Some(fit) = kasanet.get("home") {
+        fit::learn(link.id(), fit);
+    }
+    home::mind(&link);
     if fresh {
         eprintln!(
             "[kasanet] {base} = {} 허용·연결 시작",
@@ -473,6 +485,11 @@ pub(crate) fn secret_key() -> Option<SecretKey> {
 /// 지금 기기로 알고 잇는 상대들.
 pub(crate) fn linked_ids() -> HashSet<EndpointId> {
     NODE.get().and_then(|n| Some(n.links.lock().ok()?.keys().copied().collect())).unwrap_or_default()
+}
+
+/// 이 상대와 데이터를 실을 길이 서 있나.
+pub(crate) fn carries(id: &EndpointId) -> bool {
+    NODE.get().and_then(|n| Some(n.links.lock().ok()?.get(id)?.state().carries_data())).unwrap_or(false)
 }
 
 /// 계정 명단의 컴퓨터를 잇는다. 부르는 쪽이 서명을 확인한 상대다.
@@ -632,7 +649,7 @@ pub fn allow_phone(id: &str) -> Result<Duration, &'static str> {
         return Err("id_taken");
     }
     // 돌리기를 먼저 건다 — 허용 목록에 먼저 들면 그 틈에 붙은 연결이 HTTP 포트로 샌다.
-    n.fwd.redirect(id, [(n.mcp_port, ingress)]);
+    n.fwd.redirect(id, phone_ports(n, ingress));
     n.allow.insert(id);
     let fresh = n
         .phones
@@ -645,6 +662,11 @@ pub fn allow_phone(id: &str) -> Result<Duration, &'static str> {
         note_phone_app(Some(id));
     }
     Ok(PHONE_TTL)
+}
+
+/// 폰이 열 수 있는 것 — 이 앱의 폰 입구와, 이 기기가 본진이면 그 중계.
+fn phone_ports(n: &Node, ingress: u16) -> Vec<(u16, u16)> {
+    std::iter::once((n.mcp_port, ingress)).chain(home::standing().map(|port| (kasa_net::home::PORT, port))).collect()
 }
 
 /// 관문 계정으로 로그인한 보기 앱의 등록(`POST /kasanet/view`, 관문을 거친 주인 자격). 기기 명부로 배운 보기 앱처럼
@@ -790,9 +812,11 @@ async fn log_phone_paths() {
         for conn in conns {
             let state = kasa_net::link::observe(&conn, &n.trust);
             let (way, rtt) = match state {
+                _ if kasa_net::home::through(&conn) => ("본진을 거침", None),
                 LinkState::Direct { rtt } if kasa_net::link::over_internet(&conn) == Some(true) => ("직통(인터넷 너머)", Some(rtt)),
                 LinkState::Direct { rtt } => ("직통(같은 망)", Some(rtt)),
                 LinkState::TrustedRelay { rtt } => ("국내 중계", Some(rtt)),
+                LinkState::Home { rtt } => ("본진을 거침", Some(rtt)),
                 LinkState::Relay => ("공용 중계만", None),
                 LinkState::Down => continue,
             };
@@ -832,6 +856,7 @@ async fn log_changes(base: String, link: Link) {
         let what = match state {
             LinkState::Direct { rtt } => format!("직통 {}ms", rtt.as_millis()),
             LinkState::TrustedRelay { rtt } => format!("자체 중계 {}ms", rtt.as_millis()),
+            LinkState::Home { rtt } => format!("본진을 거쳐 {}ms", rtt.as_millis()),
             LinkState::Relay => "공용 중계만 — 원래 길로 보낸다".into(),
             LinkState::Down => "끊김 — 원래 길로 보낸다".into(),
         };
@@ -911,7 +936,11 @@ pub async fn connect(base: &str, alpn: &[u8]) -> Result<(Connection, &'static st
     let path = match link.state() {
         LinkState::Direct { .. } => "kasanet",
         LinkState::TrustedRelay { .. } => "kasanet-relay",
-        _ => return Err("직통도 믿는 중계도 아니다".into()),
+        LinkState::Home { .. } => {
+            let way = home::detour().ok_or("본진으로 가는 길이 없다")?;
+            return way.connect(id, alpn).await.map(|conn| (conn, "kasanet-home")).map_err(|e| format!("연결 실패: {e:#}"));
+        }
+        _ => return Err("직통도 믿는 중계도 본진도 아니다".into()),
     };
     let conn = n
         .endpoint
@@ -921,7 +950,8 @@ pub async fn connect(base: &str, alpn: &[u8]) -> Result<(Connection, &'static st
     Ok((conn, path))
 }
 
-/// 기기 상태에 싣는 길. 직통이면 ("kasanet", 왕복), 믿는 중계면 ("kasanet-relay", 왕복), 아니면 ("ssh", None).
+/// 기기 상태에 싣는 길. 직통이면 ("kasanet", 왕복), 믿는 중계면 ("kasanet-relay", 왕복), 본진을 거치면 ("kasanet-home", 왕복),
+/// 아니면 ("ssh", None).
 /// 입구가 없으면 None.
 pub fn path(base: &str) -> Option<(&'static str, Option<u64>)> {
     let n = NODE.get()?;
@@ -929,6 +959,7 @@ pub fn path(base: &str) -> Option<(&'static str, Option<u64>)> {
     Some(match route.link_state() {
         Some(LinkState::Direct { rtt }) => ("kasanet", Some(rtt.as_millis() as u64)),
         Some(LinkState::TrustedRelay { rtt }) => ("kasanet-relay", Some(rtt.as_millis() as u64)),
+        Some(LinkState::Home { rtt }) => ("kasanet-home", Some(rtt.as_millis() as u64)),
         _ => ("ssh", None),
     })
 }

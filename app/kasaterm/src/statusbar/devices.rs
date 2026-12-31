@@ -76,7 +76,9 @@ pub(super) fn machine_rows() -> Vec<MachineRow> {
 
 fn machine_state(machine: &serde_json::Value, online: bool, differs: bool) -> String {
     let link = crate::machinescol::machine_link(machine);
-    let mut state = if !online { "끊김".to_string() } else if machine["online_via"].as_str() == Some("direct") { "직통".into() } else { "중계".into() };
+    let through_home = machine["path"].as_str() == Some("kasanet-home");
+    let mut state = if !online { "끊김".to_string() } else if machine["online_via"].as_str() != Some("direct") { "중계".into() }
+        else if through_home { "본진 거침".into() } else { "직통".into() };
     if online {
         if let Some(ms) = machine["rtt_ms"].as_u64() { state.push_str(&format!(" · {ms}ms")); }
         if !link.verdict.is_empty() { state.push_str(&format!(" · {}", link.verdict)); }

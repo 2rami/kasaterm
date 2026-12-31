@@ -1065,6 +1065,17 @@ class RelayAccountApi {
     },
   );
 
+  /// 본진을 고른다. null 이면 두지 않는다.
+  Future<void> chooseHome(String? nodeId) => _request(
+    'roster/home',
+    body: {'id': nodeId},
+    error: (code, status) => switch (code) {
+      'home_not_allowed' => '그 기기는 본진으로 쓸 수 없게 막아 뒀어요.',
+      'no_such_device' => '그 기기가 이미 나갔어요.',
+      _ => accountError(status),
+    },
+  );
+
   /// 저장된 로그인이 아직 맞는지 본다. 쓰던 기기의 허락을 기다리는 중이면 true.
   Future<bool> verify(AccountSession session) async {
     final json = await _request('whoami');

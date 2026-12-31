@@ -521,6 +521,7 @@ fn path_label(path: &str, rtt: Option<u64>) -> String {
     match (path, rtt) {
         ("kasanet", Some(ms)) => format!("카사넷 직통 {ms}ms"),
         ("kasanet-relay", Some(ms)) => format!("카사넷 자체 중계 {ms}ms"),
+        ("kasanet-home", Some(ms)) => format!("본진을 거쳐 {ms}ms"),
         ("ssh", _) => "ssh 길".to_string(),
         _ => "기기 주소로 곧장".to_string(),
     }

@@ -30,6 +30,10 @@ pub enum LinkState {
     TrustedRelay {
         rtt: Duration,
     },
+    /// 본진을 거쳐 간다(`home`). 둘이 곧장 안 이어지는 동안만 싣는다.
+    Home {
+        rtt: Duration,
+    },
     Direct {
         rtt: Duration,
     },
@@ -40,12 +44,9 @@ impl LinkState {
         matches!(self, LinkState::Direct { .. })
     }
 
-    /// 이 길로 TCP 연결을 실어도 되나 — 직통이거나 믿는 중계.
+    /// 이 길로 TCP 연결을 실어도 되나 — 직통이거나 믿는 중계거나 본진.
     pub fn carries_data(&self) -> bool {
-        matches!(
-            self,
-            LinkState::Direct { .. } | LinkState::TrustedRelay { .. }
-        )
+        matches!(self, LinkState::Direct { .. } | LinkState::TrustedRelay { .. } | LinkState::Home { .. })
     }
 }
 
@@ -94,6 +95,9 @@ struct Inner {
     trust: RelayTrust,
     addr: Mutex<EndpointAddr>,
     conn: Mutex<Option<Connection>>,
+    /// 이 연결 혼자의 길. `state` 는 여기에 본진 길을 얹은 것이다.
+    own: Mutex<LinkState>,
+    detour: Mutex<Option<(Link, JoinHandle<()>)>>,
     state: watch::Sender<LinkState>,
     last_error: Mutex<Option<String>>,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -102,6 +106,9 @@ struct Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         if let Some(task) = self.task.get_mut().ok().and_then(Option::take) {
+            task.abort();
+        }
+        if let Some((_, task)) = self.detour.get_mut().ok().and_then(Option::take) {
             task.abort();
         }
         if let Some(conn) = self.conn.get_mut().ok().and_then(Option::take) {
@@ -123,6 +130,8 @@ impl Link {
             trust,
             addr: Mutex::new(peer),
             conn: Mutex::new(None),
+            own: Mutex::new(LinkState::Down),
+            detour: Mutex::new(None),
             state: watch::channel(LinkState::Down).0,
             last_error: Mutex::new(None),
             task: Mutex::new(None),
@@ -144,7 +153,39 @@ impl Link {
     }
 
     pub fn state(&self) -> LinkState {
-        *self.inner.state.borrow()
+        self.inner.combined()
+    }
+
+    /// 본진을 빼고 본 길 — 본진 길이 필요한지는 이것으로 가린다.
+    pub fn own_state(&self) -> LinkState {
+        *self.inner.own.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// 곧장 안 이어지는 동안 대신 실을 본진 길을 걸거나(`home::Detour`) 거둔다. tokio 런타임 안에서 부른다.
+    pub(crate) fn set_detour(&self, detour: Option<Link>) {
+        let next = detour.map(|link| {
+            let (weak, mut changes) = (Arc::downgrade(&self.inner), link.subscribe());
+            let task = tokio::spawn(async move {
+                while changes.changed().await.is_ok() {
+                    let Some(inner) = weak.upgrade() else { return };
+                    inner.publish();
+                }
+            });
+            (link, task)
+        });
+        let old = std::mem::replace(&mut *self.inner.detour.lock().unwrap_or_else(|e| e.into_inner()), next);
+        if let Some((_, task)) = old {
+            task.abort();
+        }
+        self.inner.publish();
+    }
+
+    pub(crate) fn has_detour(&self) -> bool {
+        self.inner.detour.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    pub(crate) fn downgrade(&self) -> WeakLink {
+        WeakLink(Arc::downgrade(&self.inner))
     }
 
     /// 지금 거는 상대 주소 — 같은 상대에게 다른 ALPN 연결을 따로 열 때 쓴다.
@@ -166,16 +207,49 @@ impl Link {
             .clone()
     }
 
-    /// 데이터를 실어도 되는 길(직통·믿는 중계)일 때만 연결을 내준다.
+    /// 데이터를 실어도 되는 길(직통·믿는 중계·본진)일 때만 연결을 내준다.
     pub fn usable(&self) -> Option<Connection> {
-        if !self.state().carries_data() {
-            return None;
+        if !self.own_state().carries_data() {
+            let detour = self.inner.detour.lock().unwrap_or_else(|e| e.into_inner());
+            return detour.as_ref().and_then(|(link, _)| link.usable());
         }
         self.inner
             .conn
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+}
+
+/// 길을 살려 두지 않는 손잡이 — 본진 길을 돌보는 일이 다 쓴 연결을 붙들지 않게.
+pub(crate) struct WeakLink(Weak<Inner>);
+
+impl WeakLink {
+    pub(crate) fn upgrade(&self) -> Option<Link> {
+        self.0.upgrade().map(|inner| Link { inner })
+    }
+}
+
+impl Inner {
+    fn combined(&self) -> LinkState {
+        let own = *self.own.lock().unwrap_or_else(|e| e.into_inner());
+        if own.carries_data() {
+            return own;
+        }
+        let detour = self.detour.lock().unwrap_or_else(|e| e.into_inner());
+        match detour.as_ref().map(|(link, _)| link.state()) {
+            Some(LinkState::Direct { rtt } | LinkState::TrustedRelay { rtt } | LinkState::Home { rtt }) => LinkState::Home { rtt },
+            _ => own,
+        }
+    }
+
+    fn publish(&self) {
+        let next = self.combined();
+        self.state.send_if_modified(|cur| {
+            let kind_changed = std::mem::discriminant(cur) != std::mem::discriminant(&next);
+            *cur = next;
+            kind_changed
+        });
     }
 }
 
@@ -190,7 +264,8 @@ pub fn over_internet(conn: &Connection) -> Option<bool> {
 
 fn is_public(ip: std::net::IpAddr) -> bool {
     match ip {
-        std::net::IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback() || v4.is_link_local()),
+        // 100.64/10 은 넷버드·테일스케일이 얹은 망이라 인터넷 너머에서 닿았다는 증거가 못 된다.
+        std::net::IpAddr::V4(v4) => !(v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64),
         std::net::IpAddr::V6(v6) => !(v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local()),
     }
 }
@@ -213,11 +288,8 @@ pub fn observe(conn: &Connection, trust: &RelayTrust) -> LinkState {
 }
 
 fn publish(inner: &Inner, next: LinkState) {
-    inner.state.send_if_modified(|cur| {
-        let kind_changed = std::mem::discriminant(cur) != std::mem::discriminant(&next);
-        *cur = next;
-        kind_changed
-    });
+    *inner.own.lock().unwrap_or_else(|e| e.into_inner()) = next;
+    inner.publish();
 }
 
 async fn maintain(endpoint: Endpoint, weak: Weak<Inner>, alpn: &'static [u8]) {
@@ -290,8 +362,8 @@ mod tests {
     #[test]
     fn home_addresses_are_not_the_internet() {
         let public = |ip: &str| is_public(ip.parse().unwrap());
-        assert!(["192.168.0.4", "10.1.2.3", "172.16.0.9", "127.0.0.1", "169.254.1.1", "fe80::1", "fd00::1", "::1"].iter().all(|ip| !public(ip)));
-        assert!(public("203.0.113.7") && public("2001:db8::7"));
+        assert!(["192.168.0.4", "10.1.2.3", "172.16.0.9", "127.0.0.1", "169.254.1.1", "100.64.0.9", "fe80::1", "fd00::1", "::1"].iter().all(|ip| !public(ip)));
+        assert!(public("203.0.113.7") && public("100.200.1.1") && public("2001:db8::7"));
     }
 
     #[test]

@@ -33,6 +33,7 @@ QR·주소로 잇는 길은 그대로 남는다.
 | `POST /relay/roster/node` `{node, proof}` | 이 기기의 카사넷 주소 |
 | `POST /relay/roster/devices/{id}` `{allow, statement?}` | 허락·거절·끊기 |
 | `POST /relay/roster/statements` `{statements}` | 묻지 않고 서명한 줄(아래) |
+| `POST /relay/roster/home` `{id}` | 본진 고르기([home-base.md](home-base.md)) |
 
 상태는 `--state` 옆 `relay-roster.json`(0600)에 둔다.
 

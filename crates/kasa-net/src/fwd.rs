@@ -31,7 +31,9 @@ pub struct FwdServer {
     /// 상대별 포트 돌리기. 여기 든 상대는 적힌 포트만 열 수 있고 적힌 로컬 포트로 이어진다 — 기본 허용 포트는
     /// 안 본다. 폰이 데스크톱 HTTP 포트로 와도 관문 경유와 같은 자격의 입구로 가게 하는 자리다.
     redirects: Arc<RwLock<HashMap<EndpointId, HashMap<u16, u16>>>>,
-    /// 돌리기에 든 상대의 살아 있는 연결 — 잊을 때 바로 끊는다.
+    /// 돌리기에 안 든 상대에게 번호를 바꿔 내주는 로컬 포트(본진의 중계).
+    offers: Arc<RwLock<HashMap<u16, u16>>>,
+    /// 상대마다 살아 있는 연결 — 잊을 때 바로 끊는다.
     held: Arc<std::sync::Mutex<HashMap<EndpointId, Vec<Connection>>>>,
 }
 
@@ -40,6 +42,7 @@ impl FwdServer {
         Self {
             ports: Arc::new(RwLock::new(ports.into_iter().collect())),
             redirects: Arc::default(),
+            offers: Arc::default(),
             held: Arc::default(),
         }
     }
@@ -50,6 +53,15 @@ impl FwdServer {
             .write()
             .unwrap_or_else(|e| e.into_inner())
             .insert(peer, map.into_iter().collect());
+    }
+
+    /// `port` 로 온 것을 이 컴퓨터의 `local` 로 잇는다. `None` 이면 거둔다. 돌리기에 든 상대는 제 표에 적힌 것만 연다.
+    pub fn offer(&self, port: u16, local: Option<u16>) {
+        let mut offers = self.offers.write().unwrap_or_else(|e| e.into_inner());
+        match local {
+            Some(local) => offers.insert(port, local),
+            None => offers.remove(&port),
+        };
     }
 
     /// 돌리기를 거두고 그 상대의 연결을 끊는다. 끊지 않으면 이미 붙은 연결이 계속 스트림을 연다.
@@ -75,7 +87,8 @@ impl FwdServer {
     /// 돌리기에 든 상대(폰)와 지금 이어진 연결들.
     pub fn held(&self) -> Vec<Connection> {
         let held = self.held.lock().unwrap_or_else(|e| e.into_inner());
-        held.values().flatten().filter(|c| c.close_reason().is_none()).cloned().collect()
+        held.iter().filter(|(peer, _)| self.is_redirected(peer)).flat_map(|(_, conns)| conns)
+            .filter(|c| c.close_reason().is_none()).cloned().collect()
     }
 
     fn is_redirected(&self, peer: &EndpointId) -> bool {
@@ -95,7 +108,11 @@ impl FwdServer {
         {
             return map.get(&port).copied();
         }
-        (!restricted && self.is_allowed(port)).then_some(port)
+        if restricted {
+            return None;
+        }
+        let offered = self.offers.read().unwrap_or_else(|e| e.into_inner()).get(&port).copied();
+        offered.or_else(|| self.is_allowed(port).then_some(port))
     }
 
     pub fn allow_port(&self, port: u16) -> bool {
@@ -144,13 +161,11 @@ impl ProtocolHandler for FwdServer {
     async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
         let peer = conn.remote_id();
         let restricted = self.is_redirected(&peer);
-        if restricted {
-            self.held
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .entry(peer)
-                .or_default()
-                .push(conn.clone());
+        {
+            let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+            let conns = held.entry(peer).or_default();
+            conns.retain(|c| c.close_reason().is_none());
+            conns.push(conn.clone());
         }
         while let Ok((send, recv)) = conn.accept_bi().await {
             let this = self.clone();
@@ -158,16 +173,14 @@ impl ProtocolHandler for FwdServer {
                 let _ = this.serve_stream(peer, restricted, send, recv).await;
             });
         }
-        if restricted {
-            if let Some(v) = self
-                .held
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .get_mut(&peer)
-            {
-                v.retain(|c| c.close_reason().is_none());
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(conns) = held.get_mut(&peer) {
+            conns.retain(|c| c.close_reason().is_none());
+            if conns.is_empty() {
+                held.remove(&peer);
             }
         }
+        drop(held);
         Ok(())
     }
 }
@@ -348,6 +361,12 @@ mod tests {
         server.redirect(viewer, []);
         assert!(DEFAULT_PORTS.iter().all(|p| server.target(&viewer, true, *p).is_none()), "보기 전용 id 는 어느 포트도 못 연다");
         assert_eq!(server.target(&machine, false, 8765), Some(8765), "다른 기기는 그대로");
+
+        server.offer(crate::home::PORT, Some(40_000));
+        assert_eq!(server.target(&machine, false, crate::home::PORT), Some(40_000));
+        assert!(server.target(&viewer, true, crate::home::PORT).is_none(), "내준 번호도 보기 전용 id 에는 안 연다");
+        server.offer(crate::home::PORT, None);
+        assert!(server.target(&machine, false, crate::home::PORT).is_none());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 pub mod allow;
 pub mod door;
 pub mod fwd;
+pub mod home;
 pub mod identity;
 pub mod link;
 pub mod peer;
@@ -19,6 +20,7 @@ use iroh::{Endpoint, SecretKey};
 
 pub use allow::AllowList;
 pub use fwd::{Forward, FwdServer};
+pub use home::Detour;
 pub use link::{Link, LinkState, RelayTrust};
 pub use route::{Route, Via};
 

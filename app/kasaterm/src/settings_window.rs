@@ -332,6 +332,7 @@ impl App {
         }
         self.machine_edit.take_if(|edit| edit.deleting);
         self.phone_setup = None;
+        self.home_pick = None;
         // 붙은 시트를 먼저 뗀다 — 창이 사라진 뒤에는 시트를 끝낼 부모가 없다.
         #[cfg(target_os = "macos")]
         {

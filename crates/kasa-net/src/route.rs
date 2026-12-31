@@ -1,4 +1,4 @@
-//! 로컬 TCP 입구 하나. 연결마다 그 순간의 길을 고른다 — 직통(또는 믿는 중계)이면 카사넷, 아니면 원래 길(ssh 터널 등).
+//! 로컬 TCP 입구 하나. 연결마다 그 순간의 길을 고른다 — 직통(또는 믿는 중계·본진)이면 카사넷, 아니면 원래 길(ssh 터널 등).
 //! 원래 길이 TCP 가 아닌 쪽(폰 — 관문은 HTTPS 다)은 `direct_only` 로 열고, 길 고르기를 요청하는 자리가 한다.
 //!
 //! 기기 주소(base)를 바꿔 끼우지 않는 까닭: 거울은 붙을 때의 base 를 평생 들고 재접속하고, 세션 복원과
@@ -66,6 +66,8 @@ struct Inner {
 
 struct Carried {
     via: Via,
+    /// 실은 QUIC 연결. 직통이 돌아오면 본진을 거치던 것을 가려 옮긴다.
+    conn: Option<usize>,
     since: Instant,
     /// 직통인데 카사넷 스트림이 거절돼 원래 길로 온 연결. 옮겨 봐야 또 거절되니 쓸지 않는다.
     pinned: bool,
@@ -191,6 +193,7 @@ impl Inner {
             .get_mut(&id)
         {
             c.via = Via::Fallback;
+            c.conn = None;
             c.pinned = true;
         }
     }
@@ -208,6 +211,7 @@ async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
         } else {
             Via::Fallback
         };
+        let conn = direct.as_ref().map(|(conn, _)| conn.stable_id());
         let id = inner.next.fetch_add(1, Ordering::Relaxed);
         // 등록을 마친 뒤에야 끝난 연결이 자기 줄을 지울 수 있게 잠근 채로 띄운다.
         let mut carried = inner.carried.lock().unwrap_or_else(|e| e.into_inner());
@@ -226,6 +230,7 @@ async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
             id,
             Carried {
                 via,
+                conn,
                 since: Instant::now(),
                 pinned: false,
                 abort: task.abort_handle(),
@@ -260,10 +265,16 @@ async fn carry(
 async fn follow(inner: Arc<Inner>, mut rx: watch::Receiver<LinkState>) {
     let mut usable_since: Option<Instant> = None;
     let mut demoted_at: Option<Instant> = None;
+    let mut on: Option<usize> = None;
     loop {
         let state = *rx.borrow_and_update();
         if state.carries_data() {
             demoted_at = None;
+            let now_on = inner.usable().map(|(conn, _)| conn.stable_id());
+            if now_on != on {
+                on = now_on;
+                usable_since = None;
+            }
             usable_since.get_or_insert_with(Instant::now);
         } else if usable_since.is_some() {
             let since = *demoted_at.get_or_insert_with(Instant::now);
@@ -275,7 +286,9 @@ async fn follow(inner: Arc<Inner>, mut rx: watch::Receiver<LinkState>) {
             }
         }
         if demoted_at.is_none() && usable_since.is_some_and(|t| t.elapsed() >= MIGRATE_AFTER) {
-            inner.cut(|c| c.via == Via::Fallback && !c.pinned && c.since.elapsed() >= LONG_LIVED);
+            // 본진을 거치다 직통이 돌아왔거나 그 반대면, 옛 연결에 남은 것도 지금 길로 옮긴다.
+            let elsewhere = |c: &Carried| c.via == Via::Fallback && !c.pinned || c.via == Via::Kasanet && on.is_some() && c.conn != on;
+            inner.cut(|c| elsewhere(c) && c.since.elapsed() >= LONG_LIVED);
         }
         let wake = demoted_at.map_or(SWEEP, |t| (t + DEMOTE_AFTER).saturating_duration_since(Instant::now()));
         tokio::select! {
@@ -422,7 +435,7 @@ mod tests {
         });
         let held = tokio::spawn(std::future::pending::<()>());
         inner.carried.lock().unwrap().insert(0, Carried {
-            via: Via::Kasanet, since: Instant::now(), pinned: false, abort: held.abort_handle(),
+            via: Via::Kasanet, conn: None, since: Instant::now(), pinned: false, abort: held.abort_handle(),
         });
         (inner, held)
     }

@@ -70,6 +70,8 @@ pub(crate) enum Action {
     Close,
     /// 들어오려는 기기에게 답한다(`join::notice`).
     Join(bool),
+    /// 본진을 고를지 답한다(`home_base::notice`).
+    Home(bool),
     /// 링크로 보려는 폰에게 답한다(`share::notice`).
     Share(crate::share::Consent),
 }

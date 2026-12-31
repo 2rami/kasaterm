@@ -53,6 +53,7 @@ class _Ffi implements KasanetNative, KasanetSigner {
       _changed = lib.lookupFunction<_VoidC, _VoidD>('kasanet_network_changed'),
       _lastError = lib.lookupFunction<_StrC, _StrC>('kasanet_last_error'),
       _prove = lib.lookupFunction<_TwoC, _TwoC>('kasanet_prove'),
+      _home = lib.lookupFunction<_OpenC, _OpenD>('kasanet_home'),
       _statement = lib.lookupFunction<_OneC, _OneC>('kasanet_statement'),
       _free = lib.lookupFunction<_FreeC, _FreeD>('kasanet_free_string');
 
@@ -64,6 +65,7 @@ class _Ffi implements KasanetNative, KasanetSigner {
   final _StrC _lastError;
   final _TwoC _prove;
   final _OneC _statement;
+  final _OpenD _home;
   final _FreeD _free;
 
   @override
@@ -120,6 +122,16 @@ class _Ffi implements KasanetNative, KasanetSigner {
   }
 
   @override
+  bool home(String peerJson) {
+    final p = peerJson.toNativeUtf8();
+    try {
+      return _home(p) == 0;
+    } finally {
+      malloc.free(p);
+    }
+  }
+
+  @override
   KasanetPath? state(int port) {
     final s = _take(_state(port));
     if (s == null) return null;
@@ -131,8 +143,9 @@ class _Ffi implements KasanetNative, KasanetSigner {
     }
     if (j is! Map) return null;
     return KasanetPath(
-      direct: j['path'] == 'direct' || j['path'] == 'kasa_relay',
+      direct: const {'direct', 'kasa_relay', 'home'}.contains(j['path']),
       relayed: j['path'] == 'kasa_relay',
+      viaHome: j['path'] == 'home',
       rttMs: (j['rtt_ms'] as num?)?.toInt(),
       error: j['error'] as String?,
     );

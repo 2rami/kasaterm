@@ -488,7 +488,7 @@ impl crate::App {
         }
         let Some(action) = action_for(event.tag) else { return };
         // 알림에서 누른 흐름은 끝까지 알림이 말한다.
-        if !matches!(action, Action::Dismiss | Action::Share(_) | Action::Join(_)) {
+        if !matches!(action, Action::Dismiss | Action::Share(_) | Action::Join(_) | Action::Home(_)) {
             crate::update_card::set_asked();
         }
         self.update_card_act(action);

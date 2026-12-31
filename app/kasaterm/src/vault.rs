@@ -147,7 +147,7 @@ fn search_memory(query: &str, generation: u64, current: &AtomicU64) -> Option<Se
             // 역방향 명부의 이름만으로는 개인 볼트 검색어를 보낼 대상을 정할 수 없다.
             !machine.guest || (machine.machine_id.is_some() && matches!(
                 kasa_device::kasanet::path(&machine.base),
-                Some(("kasanet" | "kasanet-relay", _))
+                Some(("kasanet" | "kasanet-relay" | "kasanet-home", _))
             ))
         })
         .find_map(|machine| {

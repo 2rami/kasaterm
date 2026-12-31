@@ -24,6 +24,8 @@ class _DirectNative implements KasanetNative {
   String? get lastError => null;
 
   @override
+  bool home(String peerJson) => true;
+  @override
   void networkChanged() {}
 
   @override

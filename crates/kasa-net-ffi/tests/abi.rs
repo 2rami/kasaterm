@@ -5,9 +5,10 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use kasa_net::iroh::endpoint::{presets, PortmapperConfig};
-use kasa_net::iroh::protocol::Router;
-use kasa_net::iroh::{EndpointId, RelayMode, SecretKey};
-use kasa_net::{fwd, AllowList, FwdServer};
+use kasa_net::home::Stand;
+use kasa_net::iroh::protocol::{Router, RouterBuilder};
+use kasa_net::iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey};
+use kasa_net::{fwd, AllowList, Detour, FwdServer, Link};
 use kasa_net_ffi::*;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -125,6 +126,8 @@ async fn phone_abi_carries_only_while_direct() {
 
     kasanet_close(local);
     assert!(take(kasanet_state(local)).is_none());
+    through_home(phone, echo_port).await;
+
     let bad = CString::new("{\"id\":\"nope\"}").unwrap();
     assert_eq!(unsafe { kasanet_open(bad.as_ptr()) }, -1);
     assert!(take(kasanet_last_error()).is_some());
@@ -132,6 +135,57 @@ async fn phone_abi_carries_only_while_direct() {
         .await
         .unwrap();
     assert!(take(kasanet_id()).is_none());
+}
+
+async fn desktop(key: &SecretKey, allow: &AllowList, fwd: FwdServer) -> (Router, EndpointAddr) {
+    let ep = kasa_net::builder(presets::Minimal, key.clone(), allow)
+        .relay_mode(RelayMode::Disabled)
+        .portmapper_config(PortmapperConfig::Disabled)
+        .clear_ip_transports()
+        .bind_addr((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    let at = ep.bound_sockets().into_iter().find(SocketAddr::is_ipv4).unwrap();
+    let addr = EndpointAddr::new(ep.id()).with_ip_addr(at);
+    (Router::builder(ep).accept(fwd::ALPN, fwd).spawn(), addr)
+}
+
+/// 곧장 못 만나는 데스크톱에 본진을 거쳐 간다. 본진이 폰에게 내주는 것은 중계 하나뿐이다.
+async fn through_home(phone: EndpointId, echo_port: u16) {
+    let (h, b) = (SecretKey::generate(), SecretKey::generate());
+    let allow_h = AllowList::new([phone, b.public()]);
+    let stand = Stand::open(&allow_h).await.unwrap();
+    let fwd_h = FwdServer::new([]);
+    fwd_h.offer(kasa_net::home::PORT, Some(stand.port()));
+    fwd_h.redirect(phone, [(kasa_net::home::PORT, stand.port())]);
+    let (_home, home_addr) = desktop(&h, &allow_h, fwd_h).await;
+
+    let (allow_b, fwd_b) = (AllowList::new([h.public(), phone]), FwdServer::new([echo_port]));
+    let (far, _) = desktop(&b, &allow_b, fwd_b.clone()).await;
+    let to_home = Link::start(far.endpoint().clone(), home_addr.clone(), Default::default());
+    let _far_way = Detour::open(b.clone(), &allow_b, to_home, Some(move |r: RouterBuilder| r.accept(fwd::ALPN, fwd_b))).await.unwrap();
+
+    let text = |v: serde_json::Value| CString::new(v.to_string()).unwrap();
+    let peer = text(serde_json::json!({"id": b.public().to_string(), "addrs": ["127.0.0.1:9"], "port": echo_port}));
+    let local = unsafe { kasanet_open(peer.as_ptr()) } as u16;
+    let addrs: Vec<String> = home_addr.ip_addrs().map(|a| a.to_string()).collect();
+    let home = text(serde_json::json!({"id": h.public().to_string(), "addrs": addrs, "port": 8765}));
+    assert_eq!(unsafe { [kasanet_home(home.as_ptr()), kasanet_home(home.as_ptr())] }, [0, 0], "두 번 알려도 된다");
+    let start = Instant::now();
+    while path_of(local) != "home" {
+        assert!(start.elapsed() < T, "본진을 거치는 길이 안 섰다: {:?}", take(kasanet_last_error()));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(round_trip(local).await.unwrap(), b"kasa");
+    assert_eq!(unsafe { kasanet_home(CString::default().as_ptr()) }, 0);
+    let start = Instant::now();
+    while path_of(local) == "home" {
+        assert!(start.elapsed() < T, "본진을 거뒀는데 길이 남았다");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    kasanet_close(local);
 }
 
 fn tempfile_dir() -> std::path::PathBuf {

@@ -10,7 +10,15 @@ import 'package:kasaterm_mobile/server.dart';
 class FakeNative implements KasanetNative {
   bool direct = true;
   bool relayed = false;
+  bool viaHome = false;
   String? error;
+
+  /// 입구마다 다르게 답할 때 — 포트 → 곧장 닿나.
+  final reach = <int, bool>{};
+
+  /// 데스크톱 id → 입구. 없으면 하나를 같이 쓴다.
+  final ports = <String, int>{};
+  final homes = <String>[];
   final opened = <String>[];
   int changes = 0;
 
@@ -20,11 +28,19 @@ class FakeNative implements KasanetNative {
   @override
   int open(String peerJson) {
     opened.add(peerJson);
-    return 40001;
+    return ports[(jsonDecode(peerJson) as Map)['id']] ?? 40001;
   }
 
   @override
-  KasanetPath? state(int port) => port == 40001
+  bool home(String peerJson) {
+    homes.add(peerJson);
+    return true;
+  }
+
+  @override
+  KasanetPath? state(int port) => reach.containsKey(port)
+      ? KasanetPath(direct: reach[port]!, viaHome: viaHome && port == 40002)
+      : port == 40001
       ? KasanetPath(direct: direct, relayed: relayed, rttMs: direct ? 7 : null, error: error)
       : null;
 
@@ -318,6 +334,40 @@ void main() {
     expect(server.wsUri('term/ws', query: {'pane': '%3'}, machine: '~mini', gateway: true).path,
         '/relay/account/m/~mini/term/ws');
   });
+
+  test('곧장 안 이어지는 데스크톱이 있을 때만 본진을 배워 거쳐 간다', () async {
+    final native = FakeNative()
+      ..ports.addAll({'mini': 40002, 'home': 40003})
+      ..reach.addAll({40002: true, 40003: true});
+    final gateway = _Desks();
+    final router = KasanetRouter(native, gateway, poll: const Duration(milliseconds: 20));
+    addTearDown(() {
+      KasanetRouter.setHome(null);
+      router.dispose();
+    });
+    KasanetRouter.setHome('home');
+    router.base('~mini');
+    await settle();
+    expect(router.pathOf('~mini')?.$1, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 3200));
+    expect(gateway.registered, ['~mini'], reason: '늘 직통이면 본진과 따로 잇지 않는다');
+
+    native.reach[40002] = false;
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    expect(gateway.registered, ['~mini', '~home'], reason: '폰을 아는 본진만 중계를 내준다');
+    expect(native.homes.map((p) => (jsonDecode(p) as Map)['id']), ['home']);
+
+    native
+      ..reach[40002] = true
+      ..viaHome = true;
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(router.viaHomeOf('~mini'), isTrue);
+    expect(router.base('~mini')?.port, 40002);
+
+    KasanetRouter.setHome(null);
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(native.homes.last, isEmpty, reason: '본진을 없애면 그 길도 거둔다');
+  });
 }
 
 extension on Server {
@@ -325,5 +375,21 @@ extension on Server {
     try {
       await panes(machine: machine);
     } catch (_) {}
+  }
+}
+
+class _Desks implements KasanetGateway {
+  final registered = <String?>[];
+
+  @override
+  Future<Map<String, Object?>?> version(String? machine) async {
+    final id = machine!.substring(1);
+    return {'machine_id': id, 'kasanet': {'id': id, 'port': 8765, 'addrs': []}};
+  }
+
+  @override
+  Future<Duration?> register(String? machine, String phoneId) async {
+    registered.add(machine);
+    return const Duration(minutes: 15);
   }
 }

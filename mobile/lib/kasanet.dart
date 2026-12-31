@@ -3,11 +3,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
-/// 입구 하나의 지금 길. [direct] 는 입구로 실어도 되는가 — 직통이거나 국내 자체 중계([relayed]).
+/// 입구 하나의 지금 길. [direct] 는 입구로 실어도 되는가 — 직통이거나 국내 자체 중계([relayed])거나 본진을 거친다([viaHome]).
 class KasanetPath {
-  const KasanetPath({required this.direct, this.relayed = false, this.rttMs, this.error});
+  const KasanetPath({required this.direct, this.relayed = false, this.viaHome = false, this.rttMs, this.error});
   final bool direct;
   final bool relayed;
+  final bool viaHome;
   final int? rttMs;
   final String? error;
 }
@@ -19,6 +20,9 @@ abstract interface class KasanetNative {
   /// 데스크톱 `/version` 의 `kasanet` 칸으로 입구를 연다. 입구 로컬 포트, 실패면 -1.
   int open(String peerJson);
   KasanetPath? state(int port);
+
+  /// 곧장 안 이어지는 데스크톱에 거쳐 갈 본진. 그 `/version` 의 `kasanet` 칸, 빈 글이면 거둔다.
+  bool home(String peerJson);
   void networkChanged();
   String? get lastError;
 }
@@ -45,7 +49,11 @@ class _Desk {
   final int port;
   bool direct = false;
   bool relayed = false;
+  bool viaHome = false;
   int? rttMs;
+
+  /// 마지막으로 배운 `/version` 의 `kasanet` 칸.
+  String peer = '';
   Timer? renew;
   DateTime? reRegisteredAt;
 }
@@ -68,6 +76,13 @@ class KasanetRouter extends ChangeNotifier {
 
   static final Set<KasanetRouter> _live = {};
 
+  /// 본진의 기계 route(`~<기계 id>`, `docs/home-base.md`). 명단을 읽는 쪽(`device_roster.dart`)이 알린다.
+  static String? _home;
+
+  static void setHome(String? machineId) {
+    _home = machineId == null || machineId.isEmpty ? null : '~$machineId';
+  }
+
   /// 앱이 깨어났다 — 망이 바뀌었을 수 있으니 경로를 다시 찾고 등록을 곧바로 새로 한다.
   static void resumed() {
     for (final r in List.of(_live)) {
@@ -84,12 +99,19 @@ class KasanetRouter extends ChangeNotifier {
   final Map<String, _Desk> _desks = {};
   final Map<String, DateTime> _retryAfter = {};
   final Set<String> _learning = {};
+
+  /// 앱 안 카사넷에 알린 본진.
+  String? _homeSet;
+  DateTime? _stuckSince;
   bool _disposed = false;
 
   static const _retryMissing = Duration(minutes: 10);
   static const _retryFailed = Duration(minutes: 1);
   static const _reRegisterGap = Duration(seconds: 20);
   static const _retryGateway = Duration(seconds: 90);
+
+  /// 곧장 안 이어진 채 이만큼 지나야 본진을 배운다 — 늘 직통인 폰은 본진과 따로 이어 두지 않는다.
+  static const _homeAfter = Duration(seconds: 3);
 
   /// `m/<route>` 의 route. 기본 기계(관문이 고르는 쪽)는 빈 문자열. 표시 이름뿐인 옛 route 는 다루지 않는다.
   static String? _key(String? machine) {
@@ -140,6 +162,36 @@ class KasanetRouter extends ChangeNotifier {
     return desk != null && desk.direct && desk.relayed;
   }
 
+  /// 입구로 가되 본진을 거치는가 — 「본진을 거침」 표시.
+  bool viaHomeOf(String? machine) {
+    final key = _key(machine);
+    final desk = key == null ? null : _desks[key];
+    return desk != null && desk.direct && desk.viaHome;
+  }
+
+  /// 곧장 안 이어지는 데스크톱이 있으면 본진을 배워 앱 안 카사넷에 알린다. 본진이 바뀌면 앞의 것을 거둔다.
+  void _mindHome() {
+    final home = _home;
+    if (_homeSet != null && _homeSet != home) {
+      _native.home('');
+      _homeSet = null;
+    }
+    if (home == null || _homeSet != null) return;
+    final way = _desks[home];
+    final stuck = _desks.values.any((d) => !d.direct && !identical(d, way));
+    if (!stuck) {
+      _stuckSince = null;
+      return;
+    }
+    final since = _stuckSince ??= DateTime.now();
+    if (DateTime.now().difference(since) < _homeAfter) return;
+    if (way == null) {
+      _learn(home);
+    } else if (_native.home(way.peer)) {
+      _homeSet = home;
+    }
+  }
+
   /// `/version` → 등록 → 입구. 처음 배울 때도, 수명 3분의 1마다 다시 등록할 때도 같은 길이다 — 데스크톱 앱이 다른
   /// 포트로 다시 떴으면 입구가 새 포트로 잇게 된다(같은 데스크톱이면 입구 로컬 포트는 그대로).
   Future<void> _learn(String key, {bool renew = false}) async {
@@ -164,7 +216,8 @@ class KasanetRouter extends ChangeNotifier {
         _retryAfter[key] = DateTime.now().add(_retryMissing);
         return;
       }
-      final port = _native.open(jsonEncode(kasanet));
+      final peer = jsonEncode(kasanet);
+      final port = _native.open(peer);
       if (port <= 0) {
         _retryAfter[key] = DateTime.now().add(_retryFailed);
         return;
@@ -175,6 +228,7 @@ class KasanetRouter extends ChangeNotifier {
           : _desks.values.where((d) => d.port == port).firstOrNull ??
                 _Desk(port);
       if (old != null && !identical(old, desk)) _forget(key);
+      desk.peer = peer;
       _desks[key] = desk;
       final machineId = v?['machine_id'];
       if (key.isEmpty && machineId is String && machineId.isNotEmpty) {
@@ -242,10 +296,12 @@ class KasanetRouter extends ChangeNotifier {
       final s = _native.state(desk.port);
       final direct = s?.direct ?? false;
       final relayed = s?.relayed ?? false;
+      final viaHome = s?.viaHome ?? false;
       desk.rttMs = s?.rttMs;
-      if (direct != desk.direct || relayed != desk.relayed) {
+      if (direct != desk.direct || relayed != desk.relayed || viaHome != desk.viaHome) {
         desk.direct = direct;
         desk.relayed = relayed;
+        desk.viaHome = viaHome;
         changed = true;
       }
       // 데스크톱이 다시 떠 이 폰을 잊었으면(403) 수명을 기다리지 않고 다시 등록한다.
@@ -256,6 +312,7 @@ class KasanetRouter extends ChangeNotifier {
         _reRegister(desk);
       }
     }
+    _mindHome();
     if (changed) notifyListeners();
   }
 

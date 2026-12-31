@@ -3473,7 +3473,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if matches!(&event, WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. }) {
                     if let Some(action) = self.update_card.hit(self.cursor_px) {
                         // 알림에서 누른 흐름은 끝까지 알림이 말한다.
-                        if !matches!(action, crate::update_card::Action::Dismiss | crate::update_card::Action::Share(_) | crate::update_card::Action::Join(_)) {
+                        if !matches!(action, crate::update_card::Action::Dismiss | crate::update_card::Action::Share(_) | crate::update_card::Action::Join(_) | crate::update_card::Action::Home(_)) {
                             crate::update_card::set_asked();
                         }
                         self.update_card_act(action);

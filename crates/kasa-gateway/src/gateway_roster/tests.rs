@@ -236,10 +236,55 @@ async fn a_device_kept_away_from_the_keys_cannot_let_anyone_in() {
         assert_eq!((status, v["error"].as_str()), (403, Some("vouch_not_allowed")), "{path}");
     }
     assert_eq!(rig.roster(&phone).await.1["state"], "waiting");
+    let office = rig.login("desktop", "machine-office").await;
+    rig.report(&office).await;
+    rig.gate.admit_device(&office.id).unwrap();
+    let mini_home = json!({"id": mini.key.public().to_string()});
+    let (status, v) = post(rig.addr, "/relay/roster/home", Some(&mini.token), mini_home.clone()).await;
+    assert_eq!((status, v["error"].as_str()), (403, Some("vouch_not_allowed")));
+    let (status, v) = post(rig.addr, "/relay/roster/home", Some(&office.token), mini_home).await;
+    assert_eq!((status, v["error"].as_str()), (403, Some("home_not_allowed")), "본진이 되지도 못한다");
     std::fs::write(rig.dir.join("sync-deny.json"), "broken").unwrap();
     assert_eq!(rig.allow(&mini, &phone, true).await.0, 403, "목록을 못 읽으면 아무도 못 들인다");
     std::fs::write(rig.dir.join("sync-deny.json"), "[]").unwrap();
     assert_eq!(rig.allow(&mini, &phone, true).await.0, 200);
+}
+
+#[tokio::test]
+async fn the_home_is_a_member_computer_and_follows_its_key() {
+    let rig = rig(true).await;
+    let office = rig.login("desktop", "machine-office").await;
+    rig.report(&office).await;
+    let desk = rig.login("desktop", "machine-home").await;
+    rig.report(&desk).await;
+    let phone = rig.login("phone", "machine-phone").await;
+    rig.report(&phone).await;
+    let choose = |by: &Device, id: Option<String>| {
+        let token = by.token.clone();
+        async move { post(rig.addr, "/relay/roster/home", Some(&token), json!({"id": id})).await }
+    };
+    let home = |by: &Device| {
+        let token = by.token.clone();
+        async move { get_json(rig.addr, "/relay/roster", &token).await.1["home"].clone() }
+    };
+    let id = |d: &Device| Some(d.key.public().to_string());
+    assert!(home(&office).await.is_null());
+    assert_eq!(choose(&office, id(&desk)).await.0, 404, "허락을 기다리는 기기는 본진이 못 된다");
+    assert_eq!(choose(&desk, id(&desk)).await.0, 503, "기다리는 기기는 고르지도 못한다");
+    rig.allow(&office, &desk, true).await;
+    rig.allow(&office, &phone, true).await;
+    assert_eq!(choose(&office, id(&phone)).await.0, 404, "폰은 늘 켜져 있지 않다");
+    assert_eq!(choose(&phone, id(&desk)).await.0, 200);
+    assert_eq!(home(&office).await, desk.key.public().to_string());
+
+    let again = rig.login_with("desktop", "machine-home", desk.key.clone()).await;
+    rig.report(&again).await;
+    assert_eq!(home(&again).await, desk.key.public().to_string(), "같은 기기가 다시 로그인해도 본진이다");
+    rig.allow(&office, &again, false).await;
+    assert!(home(&office).await.is_null(), "끊은 기기는 본진에서도 내려온다");
+    assert_eq!(choose(&office, id(&office)).await.0, 200);
+    assert_eq!(choose(&office, None).await.0, 200);
+    assert!(home(&office).await.is_null());
 }
 
 #[tokio::test]

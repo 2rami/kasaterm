@@ -90,7 +90,7 @@ pub(crate) fn respond(action: Action) {
         Action::Cancel => CANCEL.with(|slot| slot.borrow_mut().take()).map(|cancel| cancel.call(())).is_some(),
         Action::Close => false,
         // 앱이 먼저 받아 처리한다(`App::update_card_act`) — Sparkle 에 답할 것이 없고 카드도 그대로 둔다.
-        Action::RelaunchWhenIdle | Action::StopWaiting | Action::Check | Action::Dismiss | Action::Share(_) | Action::Join(_) => return,
+        Action::RelaunchWhenIdle | Action::StopWaiting | Action::Check | Action::Dismiss | Action::Share(_) | Action::Join(_) | Action::Home(_) => return,
     };
     if !answered || matches!(action, Action::Skip | Action::Later | Action::Cancel) {
         update_card::post(None);

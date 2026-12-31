@@ -18,6 +18,7 @@ class RosterDevice {
     this.online = false,
     this.current = false,
     this.lastSeen = 0,
+    this.created = 0,
     this.waitingSince,
   });
 
@@ -31,6 +32,9 @@ class RosterDevice {
   final bool online;
   final bool current;
   final int lastSeen;
+
+  /// 이 계정에 들어온 때(유닉스 초).
+  final int created;
   final int? waitingSince;
 
   bool get waiting => waitingSince != null;
@@ -50,13 +54,14 @@ class RosterDevice {
       online: raw['online'] == true,
       current: raw['current'] == true,
       lastSeen: raw['last_seen'] is int ? raw['last_seen'] as int : 0,
+      created: raw['created'] is int ? raw['created'] as int : 0,
       waitingSince: raw['waiting'] is int ? raw['waiting'] as int : null,
     );
   }
 }
 
 class DeviceRoster {
-  const DeviceRoster({this.waiting = false, this.asked = const [], this.devices = const []});
+  const DeviceRoster({this.waiting = false, this.asked = const [], this.devices = const [], this.homes = false, this.homeId});
 
   /// 이 폰이 허락을 기다린다.
   final bool waiting;
@@ -65,8 +70,18 @@ class DeviceRoster {
   final List<(String, bool)> asked;
   final List<RosterDevice> devices;
 
+  /// 본진(docs/home-base.md)을 고를 수 있는 관문인가.
+  final bool homes;
+
+  /// 본진의 카사넷 id.
+  final String? homeId;
+
+  RosterDevice? get home => homeId == null ? null : devices.where((d) => d.nodeId == homeId).firstOrNull;
+
   factory DeviceRoster.fromJson(Map<String, dynamic> json) => DeviceRoster(
     waiting: json['state'] == 'waiting',
+    homes: json.containsKey('home'),
+    homeId: json['home'] is String ? json['home'] as String : null,
     asked: [
       for (final a in json['asked'] is List ? json['asked'] as List : const [])
         if (a is Map && a['label'] is String && (a['label'] as String).isNotEmpty) (a['label'] as String, a['online'] == true),
@@ -125,6 +140,7 @@ class DeviceJoins extends ChangeNotifier {
     if (identical(session, _session)) return;
     _session = session;
     roster = const DeviceRoster();
+    KasanetRouter.setHome(null);
     _announced.clear();
     _settled.clear();
     notifyListeners();
@@ -159,6 +175,7 @@ class DeviceJoins extends ChangeNotifier {
       if (!identical(session, _session)) return false;
       if (next == null) return false;
       roster = next;
+      KasanetRouter.setHome(next.home?.machineId);
       notifyListeners();
       for (final d in waiting) {
         if (_announced.add(d.id)) onNew?.call(d);
@@ -186,6 +203,19 @@ class DeviceJoins extends ChangeNotifier {
       _settled.remove(device.id);
       notifyListeners();
       rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh();
+  }
+
+  /// 본진을 고르거나([device]) 거둔다(null).
+  Future<void> chooseHome(RosterDevice? device) async {
+    final session = _session;
+    if (session == null) throw const AccountException('로그인이 풀렸어요.');
+    final api = _api(session);
+    try {
+      await api.chooseHome(device?.nodeId);
     } finally {
       api.close();
     }

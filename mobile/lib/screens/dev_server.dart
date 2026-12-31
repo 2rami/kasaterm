@@ -113,7 +113,7 @@ class _DevServerScreenState extends State<DevServerScreen> {
 
   String get _pathLine {
     final p = widget.server.pathOf(widget.machine);
-    final way = widget.server.relayedOf(widget.machine) ? '데스크톱 국내 중계' : '데스크톱 직통';
+    final way = '데스크톱 ${widget.server.wayOf(widget.machine)}';
     return switch (p) {
       (true, final int ms) => '$way · ${ms}ms',
       (true, null) => way,

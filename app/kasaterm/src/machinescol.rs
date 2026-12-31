@@ -235,6 +235,8 @@ pub(crate) struct StatusLink {
     online: bool,
     /// 직통(그 기계에 바로) 인가 — 아니면 공용 관문을 거치는 중계다.
     direct: bool,
+    /// 곧장은 아니지만 본진을 거쳐 이어졌다.
+    home: bool,
     rtt_ms: Option<u64>,
 }
 
@@ -243,21 +245,25 @@ impl StatusLink {
         self.online
     }
 
+    fn way(&self) -> &'static str {
+        if self.home { "본진 거침" } else if self.direct { "직통" } else { "중계" }
+    }
+
     /// 좁을 때 — 이름 없이 경로와 숫자만.
     pub(crate) fn short(&self) -> String {
         if !self.online {
             return "끊김".into();
         }
         match self.rtt_ms {
-            Some(ms) => format!("{} {ms}ms", if self.direct { "직통" } else { "중계" }),
-            None => if self.direct { "직통".into() } else { "중계".into() },
+            Some(ms) => format!("{} {ms}ms", self.way()),
+            None => self.way().into(),
         }
     }
 
     pub(crate) fn long(&self) -> String {
         match self.rtt_ms {
-            Some(ms) => format!("{} {} {ms}ms", self.label, if self.direct { "직통" } else { "중계" }, ms = ms),
-            None => format!("{} {}", self.label, if self.direct { "직통" } else { "중계" }),
+            Some(ms) => format!("{} {} {ms}ms", self.label, self.way()),
+            None => format!("{} {}", self.label, self.way()),
         }
     }
 
@@ -280,13 +286,10 @@ pub(crate) fn status_links_summary(links: &[StatusLink]) -> String {
         [] => String::new(),
         [one] => one.short(),
         many => {
-            let direct = many.iter().filter(|l| l.direct).count();
-            let relayed = many.len() - direct;
-            match (direct, relayed) {
-                (d, 0) => format!("직통 {d}"),
-                (0, r) => format!("중계 {r}"),
-                (d, r) => format!("직통 {d}·중계 {r}"),
-            }
+            ["직통", "본진 거침", "중계"].iter().filter_map(|way| match many.iter().filter(|l| l.way() == *way).count() {
+                0 => None,
+                n => Some(format!("{way} {n}")),
+            }).collect::<Vec<_>>().join("·")
         }
     };
     match (base.is_empty(), down) {
@@ -313,6 +316,7 @@ pub(crate) fn status_links() -> Vec<StatusLink> {
             label: m["label"].as_str().unwrap_or("기기").to_string(),
             online: m["online"].as_bool() == Some(true),
             direct: m["online_via"].as_str() == Some("direct"),
+            home: m["online_via"].as_str() == Some("direct") && m["path"].as_str() == Some("kasanet-home"),
             rtt_ms: m["rtt_ms"].as_u64(),
         })
         .collect();

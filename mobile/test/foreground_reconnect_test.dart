@@ -25,6 +25,8 @@ class _Native implements KasanetNative {
   @override
   KasanetPath state(int _) => const KasanetPath(direct: true);
   @override
+  bool home(String peerJson) => true;
+  @override
   void networkChanged() {}
   @override
   String? get lastError => null;

@@ -89,6 +89,8 @@ pub(crate) struct Row {
     pub(crate) lines: Vec<Line>,
     /// 앞의 체크 상자 — 줄을 눌러도, 상자를 눌러도 같은 tag 가 온다.
     pub(crate) check: Option<Check>,
+    /// 체크 상자를 하나만 고르는 동그라미로.
+    pub(crate) radio: bool,
 }
 
 #[derive(Clone, Debug, Default, Hash, PartialEq, Eq)]
@@ -672,10 +674,11 @@ unsafe fn row_view(row: &Row, owner: bus::Owner, targets: &mut Vec<Retained<AnyO
         if let Some(check) = row.check {
             let box_target = row.tag.map(|tag| bus::target(owner, tag));
             let button: Retained<AnyObject> = msg_send![class(c"NSButton"), new];
-            // NSButtonTypeSwitch — 체크 상자.
-            let _: () = msg_send![&*button, setButtonType: 3usize];
+            // NSButtonTypeSwitch(3) 는 체크 상자, NSButtonTypeRadio(4) 는 동그라미.
+            let _: () = msg_send![&*button, setButtonType: if row.radio { 4usize } else { 3usize }];
             let _: () = msg_send![&*button, setTitle: &*ns("")];
-            let _: () = msg_send![&*button, setAllowsMixedState: Bool::YES];
+            let _: () = msg_send![&*button, setAllowsMixedState: Bool::new(!row.radio)];
+            let _: () = msg_send![&*button, setEnabled: Bool::new(row.tag.is_some())];
             let state: isize = match check { Check::Off => 0, Check::On => 1, Check::Mixed => -1 };
             let _: () = msg_send![&*button, setState: state];
             if let Some(target) = box_target {

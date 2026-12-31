@@ -8,6 +8,7 @@
 //! - 허락 없이 되는 것: 계정의 첫 기기, 같은 카사넷 열쇠로 다시 로그인한 기기(열쇠를 쥐고 있다는 증명을 낸다).
 //! - 쓰던 기기를 다 잃었을 때: 기다리는 동안 쓰던 기기가 한 대도 안 나타나면 7일 뒤 들어오고 옛 기기는 모두 로그아웃된다.
 //! - 동기화를 막아 둔 기기(`KASA_RELAY_SYNC_DENY`)는 남을 들이지도, 명단에 서명하지도 못한다 — 열쇠를 못 맡길 기기의 허락을 믿을 수 없다.
+//! - 본진(`docs/home-base.md`)은 계정마다 하나, 카사넷 id 로 적는다 — 같은 기기가 다시 로그인해도 본진 그대로다.
 //! - 컴퓨터끼리는 관문의 말이 아니라 기기 열쇠로 서명한 줄(`kasa_net::trust`)만 믿는다. 여기는 그 줄을 나르기만 한다.
 
 use super::*;
@@ -33,6 +34,7 @@ pub(super) fn routes() -> Router<Gate> {
         .route("/relay/roster", get(roster))
         .route("/relay/roster/node", axum::routing::post(report_node))
         .route("/relay/roster/statements", axum::routing::post(add_statements))
+        .route("/relay/roster/home", axum::routing::post(choose_home))
         .route("/relay/roster/devices/{id}", axum::routing::post(decide))
 }
 
@@ -46,6 +48,9 @@ struct Book {
     known: HashMap<String, BTreeSet<String>>,
     #[serde(default)]
     statements: HashMap<String, Vec<Statement>>,
+    /// 계정 → 본진의 카사넷 id.
+    #[serde(default)]
+    homes: HashMap<String, String>,
 }
 
 pub(super) struct Roster {
@@ -96,6 +101,7 @@ impl Roster {
             book.nodes.retain(|id, _| !devices.contains(id));
             book.known.remove(account);
             book.statements.remove(account);
+            book.homes.remove(account);
         })
     }
 
@@ -218,6 +224,9 @@ impl Gate {
                 if let Some(known) = book.known.get_mut(account) {
                     known.remove(&id);
                 }
+                if book.homes.get(account) == Some(&id) {
+                    book.homes.remove(account);
+                }
             }
         })?;
         let done = self.revoke(device_id)?;
@@ -280,7 +289,49 @@ async fn roster(State(gate): State<Gate>, headers: axum::http::HeaderMap) -> axu
     })).collect();
     let statements = book.statements.get(&rec.account).cloned().unwrap_or_default();
     reply(json!({"ok": true, "state": "member", "account": rec.account, "me": me, "required": gate.roster.required,
-        "devices": devices, "statements": statements}))
+        "devices": devices, "statements": statements, "home": book.homes.get(&rec.account)}))
+}
+
+#[derive(Deserialize)]
+struct HomeChoice {
+    /// 본진으로 삼을 기기의 카사넷 id. 없으면 본진을 두지 않는다.
+    id: Option<String>,
+}
+
+/// 본진을 고른다. 들어와 있는 컴퓨터만 될 수 있고, 열쇠를 못 맡길 기기는 고르지도 되지도 못한다.
+async fn choose_home(State(gate): State<Gate>, headers: axum::http::HeaderMap, body: axum::body::Bytes) -> axum::response::Response {
+    let Some((me, rec)) = gate.device_of(&headers) else { return refuse(StatusCode::UNAUTHORIZED, "unauthorized") };
+    if !gate.may_vouch(&me, &rec) {
+        return refuse(StatusCode::FORBIDDEN, "vouch_not_allowed");
+    }
+    let Ok(HomeChoice { id }) = serde_json::from_slice::<HomeChoice>(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    if let Some(id) = &id {
+        let holders: Vec<String> = gate.roster.book.lock().unwrap().nodes.iter()
+            .filter(|(_, node)| node_id(node).as_ref() == Some(id)).map(|(device, _)| device.clone()).collect();
+        let found = gate.devices.lock().unwrap().iter()
+            .find(|(device, d)| holders.contains(device) && d.member() && d.account == rec.account && d.kind == "desktop")
+            .map(|(device, d)| (device.clone(), d.clone()));
+        let Some((device, target)) = found else { return refuse(StatusCode::NOT_FOUND, "no_such_device") };
+        if !gate.may_vouch(&device, &target) {
+            return refuse(StatusCode::FORBIDDEN, "home_not_allowed");
+        }
+    }
+    let saved = gate.roster.change(|book| match id {
+        Some(id) => book.homes.insert(rec.account.clone(), id.clone()).as_ref() != Some(&id),
+        None => book.homes.remove(&rec.account).is_some(),
+    });
+    match saved {
+        Ok(changed) => {
+            if changed {
+                eprintln!("[gateway] 계정 {} — {me} 가 본진을 바꿈", rec.account);
+                gate.tell_roster(&rec.account);
+            }
+            reply(json!({"ok": true}))
+        }
+        Err(_) => refuse(StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
+    }
 }
 
 #[derive(Deserialize)]

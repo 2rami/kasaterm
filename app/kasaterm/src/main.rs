@@ -100,6 +100,7 @@ mod session;
 mod bootstrap;
 mod pane_shims;
 mod pty_holder;
+mod home_base;
 mod join;
 mod share;
 mod shell_picker;
@@ -5048,6 +5049,8 @@ pub(crate) enum SettingsAction {
     OpenInstallSite,
     /// 새 기기의 허락·거절, 들어온 기기 끊기.
     Join(join::Press),
+    /// 본진 고르기.
+    Home(home_base::Press),
     RemoveMachine(usize),
     SaveMachine,
     CancelMachine,
@@ -6245,6 +6248,11 @@ struct App {
     share_asked: Option<(String, u8)>,
     /// 지금 위쪽 알림이 묻는 새 기기(join.rs).
     join_asked: Option<String>,
+    /// 본진을 고르는 판이 열려 있나와 지금 짚은 것.
+    home_pick: Option<Option<kasa_device::roster::NodeId>>,
+    /// 새 기기를 허락하면서 본진으로도 삼는다.
+    join_home: bool,
+    home_asked: bool,
     /// 끊을지 묻고 있는 기기.
     join_cut: Option<String>,
     /// 「폰에서 보는 중」 표시가 선 자리.
@@ -6765,6 +6773,9 @@ impl App {
             term_find: None,
             share_asked: None,
             join_asked: None,
+            home_pick: None,
+            join_home: false,
+            home_asked: false,
             join_cut: None,
             share_marks: Vec::new(),
             palette: None,

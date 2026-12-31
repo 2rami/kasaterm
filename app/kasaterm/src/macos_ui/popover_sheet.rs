@@ -15,7 +15,7 @@ use winit::event_loop::ActiveEventLoop;
 use super::bus::{self, Kind, Owner};
 use super::popover::{self, Content};
 use crate::native_settings::phone_setup;
-use crate::{App, RestoreBtn};
+use crate::{home_base, App, RestoreBtn};
 
 /// 떠 있는 시트 하나.
 pub(crate) struct Sheet {
@@ -87,14 +87,16 @@ impl Sheet {
 enum Which {
     Restore = 0x21,
     Phone = 0x22,
+    Home = 0x23,
 }
 
-const WHICH: [Which; 2] = [Which::Restore, Which::Phone];
+const WHICH: [Which; 3] = [Which::Restore, Which::Phone, Which::Home];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     Restore(RestoreBtn),
     Phone(phone_setup::Press),
+    Home(home_base::Press),
 }
 
 struct Live {
@@ -150,6 +152,37 @@ fn phone_content(view: &phone_setup::View, tag: &mut dyn FnMut(phone_setup::Pres
     Content { items, min_w: 360, max_w: 360, max_h: 560, transient: false }
 }
 
+fn home_content(view: &home_base::View, tag: &mut dyn FnMut(home_base::Press) -> u64) -> Content {
+    use popover::{Button, Check, Item, Mark, Role, Row, Tone};
+    let text = |value: &str| crate::native_strings::text(value).into_owned();
+    let mut items = vec![Item::Title(text(view.title())), Item::Text { text: text(view.note()), tone: Tone::Secondary, small: true }];
+    for choice in &view.choices {
+        let look = crate::device_icons::look(&choice.label);
+        let icon = crate::device_icons::PRESETS.iter().map(|(key, _)| *key).find(|key| *key == look.icon).unwrap_or("laptop");
+        items.push(Item::Row(Row {
+            check: Some(if choice.picked { Check::On } else { Check::Off }),
+            radio: true,
+            mark: Some(Mark::Icon { name: icon, tint: Some(look.tint) }),
+            name: text(&choice.name),
+            detail: text(&choice.note),
+            detail_tone: if choice.usable { Tone::Secondary } else { Tone::Warning },
+            below: true,
+            trailing: choice.best.then(|| (text("추천"), Tone::Secondary)),
+            tag: choice.usable.then(|| tag(home_base::Press::Pick(choice.id))),
+            ..Row::default()
+        }));
+    }
+    items.push(Item::Text { text: text(home_base::PRIVACY), tone: Tone::Secondary, small: true });
+    let buttons = view.buttons();
+    let last = buttons.len() - 1;
+    items.push(Item::Buttons(buttons.into_iter().enumerate().map(|(at, (label, press, enabled))| Button {
+        role: if at == last { Role::Default } else { Role::Normal },
+        enabled,
+        ..Button::new(text(label), tag(press))
+    }).collect()));
+    Content { items, min_w: 440, max_w: 440, max_h: 560, transient: false }
+}
+
 impl App {
     pub(crate) fn mac_sheet_sync(&mut self) {
         for which in WHICH {
@@ -166,7 +199,7 @@ impl App {
             let want = self.panel_want(which, &mut tagger);
             let window = match which {
                 Which::Restore => self.window.clone(),
-                Which::Phone => self.settings_window_handle().cloned(),
+                Which::Phone | Which::Home => self.settings_window_handle().cloned(),
             };
             STATE.with(|state| {
                 let mut state = state.borrow_mut();
@@ -206,6 +239,7 @@ impl App {
                 Some(self.restore_picker.mac_content(&mut |button| tag(Act::Restore(button)), max_h))
             }
             Which::Phone => Some(phone_content(&self.phone_setup_view()?, &mut |press| tag(Act::Phone(press)))),
+            Which::Home => Some(home_content(&self.home_view()?, &mut |press| tag(Act::Home(press)))),
         }
     }
 
@@ -225,6 +259,8 @@ impl App {
             (Which::Restore, _) => self.restore_dialog_pick(RestoreBtn::Dismiss),
             (Which::Phone, Some(Act::Phone(press))) => self.phone_setup_press(press),
             (Which::Phone, _) => self.phone_setup_press(phone_setup::Press::Close),
+            (Which::Home, Some(Act::Home(press))) => self.home_press(press),
+            (Which::Home, _) => self.home_press(home_base::Press::Close),
         }
         self.chrome_dirty = true;
         self.mac_sheet_sync();

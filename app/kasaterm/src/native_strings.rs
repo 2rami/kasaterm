@@ -107,6 +107,9 @@ fn english_join(value: &str) -> Option<String> {
     if let Some(time) = value.strip_suffix(" 연결됨").and_then(ago) {
         return Some(format!("Connected {time}"));
     }
+    // 상태를 이어 적은 줄(「늘 켜짐 · 밖에서 닿음」)은 조각마다 아는 말이면 그대로 옮긴다.
+    let parts: Option<Vec<&str>> = value.contains(" · ").then(|| value.split(" · ").map(english).collect()).flatten();
+    if let Some(parts) = parts { return Some(parts.join(" · ")); }
     let (kind, rest) = value.split_once(" · ")?;
     let kind = match kind { "컴퓨터" => "Computer", "폰·태블릿" => "Phone or tablet", "앱" => "App", _ => return None };
     if rest == "내가 로그인한 기기면 허락해 주세요" { return Some(format!("{kind} · Allow it if you signed in there")); }
@@ -815,6 +818,36 @@ fn english(value: &str) -> Option<&'static str> {
         "허락을 기다려요" => "Waiting for approval",
         "로그인은 됐어요. 원래 쓰던 기기에서 「허락」을 눌러 주세요" => "You’re signed in. Press Allow on a device you already use",
         "허락하면 주소 없이 서로 이어져요" => "Allow it to connect without an address",
+        "본진" => "Home base",
+        "본진 고르기" => "Choose a Home Base",
+        "본진 고르기…" => "Choose…",
+        "바꾸기…" => "Change…",
+        "본진으로 하기" => "Use as Home Base",
+        "본진 안 쓰기" => "Don’t Use One",
+        "다시 재기" => "Check Again",
+        "고르기" => "Choose",
+        "추천" => "Recommended",
+        "이 컴퓨터" => "This computer",
+        "아직 안 골랐어요" => "Not chosen yet",
+        "두 기기가 바로 안 이어질 때 거쳐 갈 컴퓨터예요" => "The computer your devices go through when they can’t connect directly",
+        "늘 켜 두는 컴퓨터를 골라요. 두 기기가 바로 안 이어지면 거기를 거쳐 이어져요." => "Choose a computer you leave on. Devices that can’t connect directly go through it.",
+        "본진은 전해 주기만 해요. 화면 내용은 못 봐요" => "The home base only passes data along. It can’t see what’s on your screens",
+        "이 기기를 본진으로" => "Use this device as the home base",
+        "이 기기는 못 들어오고 본진도 없어져요" => "This device loses access and you’ll have no home base",
+        "본진을 거쳐 연결됨" => "Connected through the home base",
+        "본진 거침" => "Via home base",
+        "지금 꺼져 있어요" => "Off right now",
+        "카사텀을 업데이트하면 쓸 수 있어요" => "Update KasaTerm there to use it",
+        "늘 켜짐" => "Always on",
+        "덮으면 꺼져요" => "Sleeps when closed",
+        "전원이 안 꽂혀 있어요" => "Not plugged in",
+        "밖에서 닿음" => "Reachable from outside",
+        "밖에서 안 닿아요" => "Not reachable from outside",
+        "밖에서 닿는지 아직 몰라요" => "Outside access not checked yet",
+        "여기서 바로 안 닿아요" => "Can’t be reached directly from here",
+        "본진을 골라 볼까요?" => "Choose a home base?",
+        "늘 켜 두는 컴퓨터를 거쳐 밖에서도 이어져요" => "Connect from anywhere through a computer you leave on",
+        "괜찮아요" => "No Thanks",
         "계정 연결" => "Account link",
         "같은 계정으로 이어졌어요" => "Connected through the same account",
         "이 기기 끊기" => "Remove this device",
@@ -1003,6 +1036,7 @@ mod tests {
         assert_eq!(text("연결 기기"), "Connected devices");
         assert_eq!(text("저장"), "Save");
         assert_eq!(text("비워 두면 선생님"), "Leave empty for 선생님");
+        assert_eq!(text("늘 켜짐 · 밖에서 닿음"), "Always on · Reachable from outside");
         for status in [
             "설정을 불러오고 있어요",
             "로그인됨",
