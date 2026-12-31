@@ -98,6 +98,7 @@ class StudentStyle {
   /// pane 의 작업 폴더 전체 경로. 있으면 바닥 상태줄을 **로고 + 경로**만으로 다시 쓴다 —
   /// 모델·브랜치·컨텍스트%·effort 는 폰 화면 머리(앱바)가 이미 말하고, 경로는 거기
   /// 없는데 좁은 폭에서 제일 먼저 빠지던 조각이었다(2026-09-08 지시 「경로만 나오게」).
+  /// 태블릿처럼 넓으면([_wideFooterCols]) 데스크톱의 줄을 그대로 둔다.
   final String? cwd;
 }
 
@@ -274,12 +275,18 @@ bool _spinnerIsLive(List<List<_Cell>> rows, int r) {
   return true;
 }
 
-/// (행, 셀 index) — 화면 아래 30행 안의 살아 있는 스피너 자리.
+/// (행, 셀 index) — 화면 아래 30행 안의 살아 있는 스피너 자리. 입력상자 아래 힌트 줄도 일하는 동안 「esc to interrupt」 를
+/// 달고 있어서(「⏵⏵ bypass permissions on · 13 shells · esc to interrupt」) 상자 위만 본다.
 (int, int)? _findClaudeSpinner(List<List<_Cell>> rows) {
   final last = _lastNonBlankRow(rows);
   if (last == null) return null;
   final start = math.max(0, last + 1 - 30);
-  for (var r = last; r >= start; r--) {
+  final from = switch (_promptBox(rows)) {
+    _Bordered(:final top) => top - 1,
+    _Filled(:final start) => start - 1,
+    null => last,
+  };
+  for (var r = math.min(last, from); r >= start; r--) {
     final c = _spinnerRowCol(rows[r]) ?? _spinnerTipRescue(rows, r);
     if (c != null && _spinnerIsLive(rows, r)) return (r, c);
   }
@@ -1393,6 +1400,9 @@ bool _fitPlainRow(List<_Cell> row, int width) {
   return true;
 }
 
+/// 이만큼 넓으면 상태줄이 다 들어간다 — 경로만 남기지 않는다.
+const _wideFooterCols = 80;
+
 /// 입력상자 아래 바닥줄(상태줄·힌트)은 폰에서 접지 않는다 — 넘치면 덜 중요한 조각부터
 /// 뺀다(2026-09-08 지시 「상태줄이랑 밑에 여러 줄 안 되게」). 대화 본문은 안 건드린다.
 void _fitFooterRows(
@@ -1416,7 +1426,7 @@ void _fitFooterRows(
     final status = row.any(
       (c) => c.rune == statusModelClaude || c.rune == statusModelGpt,
     );
-    if (status && cwd != null && cwd.isNotEmpty) {
+    if (status && width < _wideFooterCols && cwd != null && cwd.isNotEmpty) {
       if (_pathOnlyStatusRow(row, width, cwd)) touched.add(r);
       continue;
     }

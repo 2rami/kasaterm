@@ -143,6 +143,30 @@ void main() {
     expect(v.slots.length, 1);
   });
 
+  test('입력상자 아래 힌트 줄은 「esc to interrupt」 를 달고 있어도 스피너가 아니다', () {
+    final g = gridOf([
+      '✻ Cerebrating… (7m 6s · ↓ 23.4k tokens)',
+      '',
+      '─' * 60,
+      '❯ ',
+      '─' * 60,
+      '  \uFFFC\uE0C0 Opus 5.6 1M ┃ \uF07B kasaterm ┃ 62% ┃ \uF0E7 xhigh',
+      '  ⏵⏵ bypass permissions on · 13 shells · esc to interrupt',
+    ], cols: 90);
+    final walk = restyleClaude(g, st, 0).slots.singleWhere((s) => s.motion == 'walk');
+    expect((walk.row, walk.rows), (0, 1), reason: '걷는 도트는 스피너 줄에');
+    final resting = gridOf([
+      '⏺ 답이다',
+      '',
+      '─' * 60,
+      '❯ ',
+      '─' * 60,
+      '  \uFFFC\uE0C0 Opus 5.6 1M ┃ \uF07B kasaterm ┃ 62% ┃ \uF0E7 xhigh',
+      '  13 shells · esc to interrupt',
+    ], cols: 90);
+    expect(restyleClaude(resting, st, 0).slots.where((s) => s.motion == 'walk'), isEmpty);
+  });
+
   test('아래에 응답 마커가 있으면 옛 문구라 스피너가 아니다', () {
     final g = gridOf([
       '✻ Cerebrating… (3s · ↓ 1.2k tokens)',
@@ -756,6 +780,8 @@ void historyTests() {
     expect(status, isNot(contains('Fable')));
     expect(status, isNot(contains('42%')));
     expect(v.slots.map((s) => s.motion), contains('icon:claude'));
+    final tablet = text(restyleClaude(g, withCwd, 0).lines[3]);
+    expect(tablet, stringContainsInOrder(['Fable 5.1 1M', 'main', 'kasaterm', '42%', 'xhigh']), reason: '넓으면 데스크톱의 줄 그대로');
     final narrow = restyleClaude(g, withCwd, 0, wrapCols: 20);
     expect(text(narrow.lines[3]).trimRight(), endsWith('\uF07B …/kasaterm'));
     expect(cols(narrow.lines[3]), lessThanOrEqualTo(20));
