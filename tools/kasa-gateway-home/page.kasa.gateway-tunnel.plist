@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>page.kasa.gateway-tunnel</string>
+  <key>UserName</key><string>_kasagate</string>
+  <key>GroupName</key><string>_kasagate</string>
+  <key>ProgramArguments</key><array>
+    <string>/usr/local/kasa-gateway/bin/cloudflared</string>
+    <string>tunnel</string><string>--no-autoupdate</string><string>run</string>
+    <string>--token-file</string><string>/usr/local/kasa-gateway/etc/tunnel-token</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/Library/Logs/kasa-gateway/tunnel.log</string>
+  <key>StandardErrorPath</key><string>/Library/Logs/kasa-gateway/tunnel.log</string>
+</dict></plist>

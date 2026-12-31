@@ -1,0 +1,76 @@
+#!/bin/bash
+# 집 컴퓨터 관문을 다루는 유일한 길. root 소유로 설치하고 sudo 로만 부른다(setup.sh). 자료를 밖으로 내는 명령은 늘 잠가서 낸다.
+set -euo pipefail
+umask 077
+base=/usr/local/kasa-gateway state=/var/db/kasa-gateway who=_kasagate
+gate=system/page.kasa.gateway tunnel=system/page.kasa.gateway-tunnel
+port=8790
+
+die() { echo "$*" >&2; exit 1; }
+on() { launchctl print "$1" >/dev/null 2>&1; }
+# 꺼 둔 것은 컴퓨터를 다시 켜도 안 뜨게 한다 — 자료를 서울로 되돌린 뒤 여기 관문까지 뜨면 둘이 같은 갱신 토큰을 써 Claude·Codex 가 로그아웃된다.
+load() { launchctl enable "$1"; on "$1" || launchctl bootstrap system "/Library/LaunchDaemons/${1#system/}.plist"; }
+unload() { launchctl disable "$1"; ! on "$1" || launchctl bootout "$1"; }
+health() { curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$port/relay/health" || true; }
+owned() { chown -R "$who:$who" "$state"; chmod -R go-rwx "$state"; }
+
+case "${1:-}" in
+  status)
+    for job in $gate $tunnel; do on $job && echo "${job#system/} 켜짐" || echo "${job#system/} 꺼짐"; done
+    echo "답 $(health) · 실행 파일 $(shasum -a 256 $base/bin/kasa-relay | cut -c1-16)"
+    if [ -f $state/relay.sqlite3 ]; then du -sh $state | cut -f1 | sed 's/^/자료 /'; else echo "자료 없음"; fi ;;
+  start)
+    [ -f $state/relay.sqlite3 ] || die "자료를 먼저 옮긴다"
+    load $gate; for _ in $(seq 1 40); do [ "$(health)" = 200 ] && { echo "켜짐"; exit 0; }; sleep 0.5; done
+    tail -5 /Library/Logs/kasa-gateway/gateway.log >&2; die "관문이 답하지 않는다" ;;
+  stop) unload $gate; for _ in $(seq 1 40); do pgrep -u $who -x kasa-relay >/dev/null || { echo "꺼짐"; exit 0; }; sleep 0.25; done; die "아직 안 꺼졌다" ;;
+  tunnel-on) [ -s $base/etc/tunnel-token ] || die "터널 열쇠가 없다"; load $tunnel ;;
+  tunnel-off) unload $tunnel ;;
+  tunnel-token) cat > $base/etc/tunnel-token.new; [ -s $base/etc/tunnel-token.new ] || die "빈 열쇠"
+    chown root:$who $base/etc/tunnel-token.new; chmod 640 $base/etc/tunnel-token.new; mv $base/etc/tunnel-token.new $base/etc/tunnel-token ;;
+  # 서울의 /etc/kasa-relay 를 tar 로 받는다(표준입력).
+  settings) t=$(mktemp -d "$base/etc.XXXXXX"); tar -x -C "$t"
+    [ -s "$t/env" ] && [ -s "$t/device-sources.json" ] && [ -s "$t/sync-deny.json" ] || { rm -r "${t:?}"; die "설정이 덜 왔다"; }
+    [ ! -s $base/etc/tunnel-token ] || cp -p $base/etc/tunnel-token "$t/"
+    chown -R root:$who "$t"; chmod -R u=rwX,g=rX,o= "$t"; mv $base/etc "$base/etc.before-$(date +%Y%m%d-%H%M%S)"; mv "$t" $base/etc; echo "설정 받음" ;;
+  # 자료 폴더를 tar 로 받는다. 관문이 꺼져 있고 이 자리가 비었을 때만.
+  import) ! on $gate || die "관문을 먼저 끈다"
+    [ ! -e $state/relay.sqlite3 ] || die "이미 자료가 있다 — 덮지 않는다(park 로 치운 뒤)"
+    mkdir -p $state; tar -x -C $state; [ -f $state/relay.sqlite3 ] || die "자료가 덜 왔다"; owned
+    sudo -u $who $base/bin/kasa-relay database check --database $state/relay.sqlite3; echo "자료 받음 · 읽힘" ;;
+  # 설치 폴더(수백 MB)는 관문을 켠 뒤에 따로 옮긴다 — 멈춘 시간을 늘리지 않게. 이미 있는 것은 덮지 않는다.
+  add-installs) mkdir -p $state/relay-install; tar -x -k -C $state/relay-install; owned; ls $state/relay-install | wc -l | xargs echo "설치 폴더 항목" ;;
+  # 지금 자료를 옆으로 치운다. 지우지 않는다.
+  park) ! on $gate || die "관문을 먼저 끈다"; [ -d $state ] || die "자료가 없다"
+    aside="$state.before-$(date +%Y%m%d-%H%M%S)"; mv $state "$aside"; mkdir -m 700 $state; chown $who:$who $state; echo "치움 → $aside" ;;
+  # 잠근 사본(age). 백업과 되돌리기에 쓴다. 여는 열쇠는 이 컴퓨터에 없다.
+  snapshot) [ -s $base/etc.recipients ] || die "잠글 열쇠(age 공개키)가 없다"
+    t=$(mktemp -d); trap 'rm -r "${t:?}"' EXIT
+    sqlite3 $state/relay.sqlite3 ".backup '$t/relay.sqlite3'"
+    tar -c -C $state --exclude relay.sqlite3 --exclude 'relay.sqlite3-*' --exclude relay-install --exclude '*.relay-lock' . > "$t/rest.tar"
+    tar -c -C "$t" relay.sqlite3 rest.tar | $base/bin/age -R $base/etc.recipients ;;
+  # 되돌리기: 자료 전부를 돌아갈 서버의 열쇠로만 잠가서 낸다. 관문이 꺼져 있을 때만 — 켜 둔 채 뜨면 갱신 토큰이 어긋난다.
+  return-key) read -r key; [[ "$key" =~ ^age1[0-9a-z]+$ ]] || die "age 공개키가 아니다"; echo "$key" > $base/etc.return; chmod 644 $base/etc.return ;;
+  export) ! on $gate || die "관문을 먼저 끈다"; [ -s $base/etc.return ] || die "돌아갈 서버의 열쇠가 없다"
+    tar -c -C $state --exclude '*.relay-lock' . | $base/bin/age -R $base/etc.return ;;
+  # 폰 앱 하나를 놓는다: ctl install-app <토큰> <ipa sha256> < tar. 같은 앱은 지금 것과 바로 앞 것만 남긴다.
+  install-app) token=${2:-} want=${3:-} root=$state/relay-install
+    [[ "$token" =~ ^[A-Za-z0-9_-]{20,64}$ && "$want" =~ ^[0-9a-f]{64}$ ]] || die "토큰이나 해시가 이상하다"
+    [ ! -e "$root/$token" ] || die "이미 있는 토큰이다"
+    up=$root/.up-$token; mkdir -p "$up"; tar -x -C "$up" kasaterm.ipa meta.json entitlements.plist
+    [ "$(shasum -a 256 "$up/kasaterm.ipa" | cut -c1-64)" = "$want" ] || { rm -r "${up:?}"; die "올라간 파일이 만든 것과 다르다"; }
+    app=$(plutil -extract bundle_id raw "$up/meta.json"); before=$(cat "$root/latest" 2>/dev/null || true)
+    mv "$up" "$root/$token"; printf %s "$token" > "$root/latest.tmp"; mv "$root/latest.tmp" "$root/latest"
+    for dir in "$root"/*/; do name=$(basename "$dir")
+      [ "$name" != "$token" ] && [ "$name" != "$before" ] || continue
+      [ "$(plutil -extract bundle_id raw "$dir/meta.json" 2>/dev/null || true)" = "$app" ] && rm -r "${root:?}/${name:?}"
+    done; chown -R $who:$who "$root"; chmod -R go-rwx "$root"; echo "놓음" ;;
+  # 새 실행 파일(표준입력). 자료를 읽는지 본 뒤에만 바꾼다. 앞의 것은 남긴다.
+  upgrade) cat > $base/bin/kasa-relay.next; chmod 755 $base/bin/kasa-relay.next
+    [ ! -f $state/relay.sqlite3 ] || sudo -u $who $base/bin/kasa-relay.next database check --database $state/relay.sqlite3
+    was=0; if on $gate; then was=1; fi
+    cp -p $base/bin/kasa-relay "$base/bin/kasa-relay.before-$(date +%Y%m%d-%H%M%S)"; mv $base/bin/kasa-relay.next $base/bin/kasa-relay
+    if [ $was = 1 ]; then "$0" stop; "$0" start; fi; shasum -a 256 $base/bin/kasa-relay | cut -c1-16 ;;
+  log) tail -"${2:-40}" /Library/Logs/kasa-gateway/gateway.log ;;
+  *) die "쓰는 법: ctl status|start|stop|tunnel-on|tunnel-off|tunnel-token|settings|import|add-installs|park|export|return-key|snapshot|install-app|upgrade|log" ;;
+esac

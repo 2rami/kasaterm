@@ -3,6 +3,7 @@
 //! 덩어리를 열 수 있다(사람이 고른 대가). 계정은 기기 토큰이 정하고, 데스크톱만 쓴다. 북마크·탭 동기화 보관소는 폰
 //! 카사브라우저도 쓰고, 그 열쇠는 `/relay/browser-sync/key` 로만 오간다 — 비밀번호 금고는 열 수 없다. 보관소에 맡긴 제 열쇠가
 //! 있으면 그것이고, 없으면 예전처럼 금고 열쇠에서 가른 `browser-sync` 갈래다.
+//! `KASA_RELAY_LOGIN_VAULT=closed` 면 비밀번호 금고 창구만 통째로 닫는다.
 //! `KASA_RELAY_SYNC_DENY` 파일에 적힌 기기는 두 보관소를 하나도 못 쓴다.
 //! 로그에 남기는 것은 없다(항목 이름조차 HMAC 이지만 남길 까닭이 없다).
 
@@ -18,6 +19,16 @@ pub(super) fn routes() -> Router<Gate> {
         .route("/relay/login-vault/escrow", get(escrow).put(put_escrow))
         .merge(store_routes("/relay/browser-sync", Members::WithPhones, Opening::WithLogins, |gate| &gate.browser_sync))
         .route("/relay/browser-sync/key", get(browser_key).put(put_browser_key))
+}
+
+/// 닫아 둔 금고의 답은 503 이다 — 앱이 「관문에 닿지 않음」으로 보고 로컬을 그대로 둔다. 401 은 기기 로그아웃, 404 는 「금고 없음」이 되어
+/// 앱이 새로 만들려 든다.
+pub(super) async fn closed(State(gate): State<Gate>, request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let vault = request.uri().path().strip_prefix("/relay/login-vault").is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
+    if gate.vault_closed && vault {
+        return ([(header::CACHE_CONTROL, "no-store")], json_err(StatusCode::SERVICE_UNAVAILABLE, "closed")).into_response();
+    }
+    next.run(request).await
 }
 
 const DENY_ENV: &str = "KASA_RELAY_SYNC_DENY";
@@ -323,6 +334,28 @@ mod tests {
     fn signed(key: &VaultKey, puts: &[Put]) -> serde_json::Value {
         let key_id = key.key_id();
         json!({"key_id": key_id, "puts": puts, "sig": key.sign(&put_message("tester", &key_id, puts))})
+    }
+
+    /// 닫은 관문은 금고만 503 이고 북마크 창구와 나머지는 그대로다.
+    #[tokio::test]
+    async fn a_closed_vault_answers_nobody_and_leaves_bookmarks_alone() {
+        let dir = std::env::temp_dir().join(format!("kasa-vault-closed-{}", uuid::Uuid::new_v4()));
+        let mut gate = account_gate(&dir);
+        gate.vault_closed = true;
+        let addr = spawn_relay(gate).await;
+        let (_, v) = post(addr, "/relay/login", None, json!({"account": "tester", "password": "correct horse", "kind": "desktop", "label": "맥", "machine_id": "machine-a"})).await;
+        let token = v["token"].as_str().unwrap();
+        for path in ["/relay/login-vault", "/relay/login-vault/escrow", "/relay/login-vault/anything"] {
+            let (status, v) = get_json(addr, path, token).await;
+            assert_eq!((status, v["error"].as_str()), (503, Some("closed")), "{path}");
+        }
+        assert_eq!(leave(addr, token, "x".into()).await.0, 503);
+        assert_ne!(get_json(addr, "/relay/browser-sync", token).await.0, 503);
+        assert_eq!(get_json(addr, "/relay/whoami", token).await.0, 200);
+        let link = reqwest::get(format!("http://{addr}/.well-known/apple-app-site-association")).await.unwrap();
+        assert!(link.headers()["content-type"].to_str().unwrap().starts_with("application/json"));
+        assert!(link.text().await.unwrap().contains("webcredentials"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 데스크톱 둘·폰 하나로 창구 그대로 — 금고 만들기·서명된 쓰기·열쇠 맡기고 받기, 폰과 열쇠 없는 기기는 못 쓴다.

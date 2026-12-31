@@ -292,6 +292,8 @@ pub struct Gate {
     /// 정해 둔 바깥 주소에서만 토큰을 받을 기기(`gateway_device_sources.rs`).
     sources: Arc<device_sources::Sources>,
     sync_deny: Arc<login_vault::Deny>,
+    /// 웹 로그인 금고를 닫아 둔 관문(`KASA_RELAY_LOGIN_VAULT=closed`).
+    vault_closed: bool,
     auth_changes: tokio::sync::watch::Sender<u64>,
     state_path: Option<PathBuf>,
     db: Option<kasa_identity::relay_db::Db>,
@@ -457,6 +459,7 @@ impl Gate {
             roster: Arc::new(roster::Roster::open(state_path.as_deref())),
             sources: Arc::new(device_sources::Sources::from_env()),
             sync_deny: Arc::new(login_vault::Deny::from_env()),
+            vault_closed: std::env::var("KASA_RELAY_LOGIN_VAULT").is_ok_and(|v| v.trim() == "closed"),
             auth_changes: tokio::sync::watch::channel(0).0,
             state_path,
             db,
@@ -688,6 +691,7 @@ pub fn router(gate: Gate) -> Router {
         .merge(launcher::routes())
         .merge(kasanet::routes())
         .merge(roster::routes())
+        .route("/.well-known/apple-app-site-association", get(app_link))
         .route("/relay/uplink", get(uplink_ws))
         .route("/relay/login", axum::routing::post(login))
         .route("/relay/whoami", get(whoami))
@@ -702,10 +706,17 @@ pub fn router(gate: Gate) -> Router {
         .route("/u/{slug}", any(need_slash))
         .route("/u/{slug}/", any(proxy_root))
         .route("/u/{slug}/{*rest}", any(proxy))
+        .layer(axum::middleware::from_fn_with_state(gate.clone(), login_vault::closed))
         .layer(axum::middleware::from_fn_with_state(gate.clone(), deletion::protect_writes))
         .layer(axum::middleware::from_fn_with_state(gate.clone(), roster::guard))
         .layer(axum::middleware::from_fn_with_state(gate.clone(), device_sources::guard))
         .with_state(gate)
+}
+
+/// 폰 앱의 로그인 칸에 1Password·키체인이 이 주소의 계정을 띄우게 묶는다(앱 `Runner.entitlements` 의 webcredentials). 애플 CDN 이 넘김
+/// 없이 200 JSON 으로 받아 가야 한다.
+async fn app_link() -> impl IntoResponse {
+    axum::Json(serde_json::json!({"webcredentials": {"apps": ["L366799VND.com.debimarlene.kasaterm"]}}))
 }
 
 async fn uplink_ws(

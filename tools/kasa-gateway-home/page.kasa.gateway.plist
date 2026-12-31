@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>page.kasa.gateway</string>
+  <key>UserName</key><string>_kasagate</string>
+  <key>GroupName</key><string>_kasagate</string>
+  <key>ProgramArguments</key><array><string>/usr/local/kasa-gateway/bin/run.sh</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>3</integer>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>Umask</key><integer>63</integer>
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+  <key>HardResourceLimits</key><dict><key>NumberOfFiles</key><integer>65536</integer></dict>
+  <key>StandardOutPath</key><string>/Library/Logs/kasa-gateway/gateway.log</string>
+  <key>StandardErrorPath</key><string>/Library/Logs/kasa-gateway/gateway.log</string>
+</dict></plist>
