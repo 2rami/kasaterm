@@ -3,14 +3,14 @@
     <channel>
         <title>kasaterm (Windows)</title>
         <item>
-            <title>0.2.436</title>
-            <pubDate>Thu, 31 Dec 2026 18:53:58 +0900</pubDate>
+            <title>0.2.437</title>
+            <pubDate>Thu, 31 Dec 2026 23:11:59 +0900</pubDate>
             <link>https://github.com/2rami/kasaterm</link>
-            <sparkle:version>0.2.436</sparkle:version>
-            <sparkle:shortVersionString>0.2.436</sparkle:shortVersionString>
+            <sparkle:version>0.2.437</sparkle:version>
+            <sparkle:shortVersionString>0.2.437</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>10.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.436/kasaterm-v0.2.436-windows-x86_64.msi"
-                       sparkle:os="windows" type="application/octet-stream" sparkle:edSignature="d1pg/1WXn7W9A4VfS2R28sgGmC9lYI1t8LAr3o9MWoCFRMALN73PsHAl+lRQqSCLG5bvmegDCNVx0utub8WqDg==" length="129748992" />
+            <enclosure url="https://github.com/2rami/kasaterm/releases/download/v0.2.437/kasaterm-v0.2.437-windows-x86_64.msi"
+                       sparkle:os="windows" type="application/octet-stream" sparkle:edSignature="AN/Jrgj1BP2qoP9Zmey/vbimHxQCBDfQEjMFf9NsMVwwYw6UdUb8Nqac6J5qZq/m+mOxwlIIPlBeVomi8zhzBA==" length="129916928" />
         </item>
     </channel>
 </rss>
