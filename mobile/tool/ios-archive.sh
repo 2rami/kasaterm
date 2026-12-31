@@ -44,3 +44,8 @@ rm -rf "$arch"
 xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$arch" archive "${sign[@]}" \
   | tail -3
+
+# 앱이 부르는 카사넷 함수가 하나라도 빠졌으면 내보내지 않는다 — 그런 앱은 켜지기는 하는데 직통이 영영 안 선다.
+missing=$(comm -23 <(grep -oE "'kasanet_[a-z_]+'" lib/kasanet_native_ffi.dart | tr -d "'" | sort -u) \
+  <(nm -gU "$arch/Products/Applications/Runner.app/Runner" | sed -n 's/.* _\(kasanet_[a-z_]*\)$/\1/p' | sort -u))
+[ -z "$missing" ] || { echo "앱에 카사넷 함수가 빠졌다: $missing" >&2; exit 1; }

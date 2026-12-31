@@ -26,3 +26,12 @@ xcodebuild -create-xcframework \
   -library "$sim" \
   -output "$out" >/dev/null
 echo "카사넷 → $out"
+
+# 링크에 끌어올 기호 목록(podspec)이 바뀌어도 flutter 는 pod 를 다시 깔지 않는다. 그대로 두면 새 함수가 빠진 앱이 구워지고, 앱은
+# 카사넷 전체를 못 띄워 늘 관문으로만 간다(2026-12-31).
+links="ios/Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
+if [ -f "$links" ]; then
+  for sym in $(grep -oE 'kasanet_[a-z_]+' ios/KasaNet/KasaNet.podspec | sort -u); do
+    grep -qE "_$sym( |\"|$)" "$links" || { (cd ios && pod install); break; }
+  done
+fi
