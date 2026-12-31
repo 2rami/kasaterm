@@ -464,11 +464,13 @@ impl App {
         }
     }
 
-    /// ⌥⌘1…9(그 외 OS 는 Ctrl+Alt+숫자) — 기기 줄의 그 번째 기기로. 방 번호(⌘)·칸 번호(⌃)와 같은 결이다.
-    fn device_number_key(&mut self, code: winit::keyboard::KeyCode, repeat: bool) -> bool {
+    /// ⌥1…9(그 외 OS 는 Alt+숫자) — 기기 줄의 그 번째 기기로. 방 번호(⌘)·칸 번호(⌃)와 같은 결이다. 그 번째 기기가 없으면 칸으로 보낸다.
+    /// ⌥⌘숫자(Ctrl+Alt+숫자)도 같다.
+    pub(crate) fn device_number_key(&mut self, code: winit::keyboard::KeyCode, repeat: bool) -> bool {
         let m = self.modifiers;
-        let held = if cfg!(target_os = "macos") { m.super_key() && m.alt_key() && !m.control_key() } else { m.control_key() && m.alt_key() && !m.super_key() };
-        let Some(index) = crate::input::room_digit(code).filter(|_| held && !m.shift_key()) else { return false };
+        let (paired, stray) = if cfg!(target_os = "macos") { (m.super_key(), m.control_key()) } else { (m.control_key(), m.super_key()) };
+        let Some(index) = crate::input::room_digit(code).filter(|_| m.alt_key() && !stray && !m.shift_key()) else { return false };
+        if !paired && index >= self.sidebar_device_count() { return false; }
         if !repeat { self.goto_sidebar_device(index); }
         true
     }

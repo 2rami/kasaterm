@@ -91,6 +91,20 @@ impl App {
                 check("tab_opens_device", shown(self) == B && remote_room(self, B) && !remote_room(self, A));
                 check("local_rooms_take_no_clicks", self.window_tab_rects.is_empty());
                 check("saved_device", socket::read_settings()["sidebar_device"] == B);
+                let numbers = |app: &Self, want: &str| app.info.navigation.room_numbers.iter().filter(|(label, ..)| label == want).map(|(.., n)| *n).collect::<Vec<_>>();
+                check("each_device_counts_its_rooms_from_one", numbers(self, A) == [0] && numbers(self, B) == (0..8).collect::<Vec<_>>());
+                use winit::keyboard::{KeyCode, ModifiersState};
+                let press = |app: &mut Self, held: ModifiersState, code: KeyCode| {
+                    let before = std::mem::replace(&mut app.modifiers, held);
+                    let taken = app.device_number_key(code, false);
+                    app.modifiers = before;
+                    taken
+                };
+                check("option_number_goes_to_that_device", press(self, ModifiersState::ALT, KeyCode::Digit1) && shown(self).is_empty());
+                check("a_missing_device_leaves_the_key_to_the_pane", !press(self, ModifiersState::ALT, KeyCode::Digit9) && shown(self).is_empty());
+                check("other_keys_are_not_taken", !press(self, ModifiersState::empty(), KeyCode::Digit3) && !press(self, ModifiersState::ALT | ModifiersState::SHIFT, KeyCode::Digit3));
+                check("and_back", press(self, ModifiersState::ALT, KeyCode::Digit3) && shown(self) == B);
+                paint(self);
             }
             2 => {
                 if let (Some(from), Some(to)) = (tab(self, B), tab(self, "")) {

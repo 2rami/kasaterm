@@ -2,10 +2,9 @@
 use super::*;
 
 fn room_number_plan<T>(views: &[Option<T>], mut remote_number: impl FnMut(&T) -> Option<usize>) -> Vec<Option<usize>> {
-    let local_count = views.iter().filter(|view| view.is_none()).count();
     let mut next_local = 0;
     views.iter().map(|view| match view {
-        Some(view) => remote_number(view).map(|number| local_count + number),
+        Some(view) => remote_number(view),
         None => {
             let number = next_local;
             next_local += 1;
@@ -171,8 +170,8 @@ impl App {
         room_number_plan(&views, |(label, ids)| {
             let machine = self.info.machines_col.machines.iter().find(|m| &m.label == label)?;
             let source = machine.remote.iter().chain(&machine.mirrored).find(|row| ids.contains(&row.remote_id))?;
-            remote.iter().position(|(l, w, name)| {
-                l == label && match (*w, source.window) {
+            remote.iter().filter(|(l, ..)| l == label).position(|(_, w, name)| {
+                match (*w, source.window) {
                     (Some(a), Some(b)) => a == b,
                     (None, None) => name == &source.room,
                     _ => false,
@@ -181,13 +180,13 @@ impl App {
         })
     }
 
+    /// 사이드바에 펴 둔 기기의 그 번째 방으로. 번호는 기기마다 1부터다 — 이어서 세면 앞 기기의 방이 늘 때마다 뒤 기기의 번호가 밀린다.
     pub(crate) fn goto_room_number(&mut self, number: usize) {
         self.chrome_dirty = true;
-        let local = self.local_room_navigation();
-        if let Some(&window) = local.get(number) {
-            self.goto_room(window);
-        } else if let Some((label, window, room)) = number.checked_sub(local.len())
-            .and_then(|n| self.remote_room_navigation().get(n).cloned()) {
+        let shown = crate::sidebar_navigation::shown_device(&self.info.navigation, &self.info.machines_col.machines).to_owned();
+        if shown.is_empty() {
+            if let Some(&window) = self.local_room_navigation().get(number) { self.goto_room(window); }
+        } else if let Some((label, window, room)) = self.remote_room_navigation().into_iter().filter(|(label, ..)| *label == shown).nth(number) {
             if let Err(error) = self.open_remote_room(&label, window, &room, None) {
                 self.set_toast(format!("방을 열 수 없음: {error}"));
             }
@@ -1040,7 +1039,7 @@ mod tests {
     fn bulk_room_numbers_preserve_local_order_duplicate_views_and_unknown_sources() {
         let views = [None, Some(1), None, Some(1), Some(2), None];
         assert_eq!(room_number_plan(&views, |id| (*id == 1).then_some(1)),
-            [Some(0), Some(4), Some(1), Some(4), None, Some(2)]);
+            [Some(0), Some(1), Some(1), Some(1), None, Some(2)], "each device counts its own rooms");
         assert_eq!(room_number_plan::<()>(&[], |_| None), Vec::<Option<usize>>::new());
     }
 
@@ -1050,6 +1049,6 @@ mod tests {
         let mut reads = 0;
         let numbers = room_number_plan(&views, |number| { reads += 1; Some(*number) });
         assert_eq!(reads, 500);
-        assert_eq!((numbers[998], numbers[999]), (Some(499), Some(999)));
+        assert_eq!((numbers[998], numbers[999]), (Some(499), Some(499)));
     }
 }

@@ -3715,7 +3715,7 @@ struct Workspace {
 }
 
 /// 사이드바가 그 방에 다는 번호(⌘N 과 같다, 1부터)와, 다른 기기 방의 보기 창이면 그 기기 이름.
-/// 번호는 이 기기 방을 먼저 세고 보기 방을 뒤에 붙인다(`room_number_for_window`). 사이드바에 없는
+/// 번호는 기기마다 1부터 센다(`room_number_for_window`). 사이드바에 없는
 /// 보기 방은 번호가 없다.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct RoomNumber {

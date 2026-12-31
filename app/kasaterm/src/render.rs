@@ -1621,9 +1621,12 @@ impl App {
         self.refresh_hidden_sidebar_rooms();
         let sb_labels = self.window_labels.clone();
         let sb_room_numbers = self.room_numbers_for_windows();
-        let local_count = self.local_room_navigation().len();
-        self.info.navigation.room_numbers = self.remote_room_navigation().into_iter().enumerate()
-            .map(|(n, (label, window, room))| (label, window, room, local_count + n)).collect();
+        let mut counted: HashMap<String, usize> = HashMap::new();
+        self.info.navigation.room_numbers = self.remote_room_navigation().into_iter().map(|(label, window, room)| {
+            let next = counted.entry(label.clone()).or_default();
+            *next += 1;
+            (label, window, room, *next - 1)
+        }).collect();
         self.info.navigation.local_call = self.local_device_call();
         self.follow_sidebar_device();
         self.spring_sidebar_device();

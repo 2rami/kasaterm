@@ -54,7 +54,7 @@ pub(super) fn tab_keys(nav: &NavigationState, machines: &[state::MachinesColMach
 }
 
 /// 지금 펴 둔 기기. 고른 기기가 명부에서 빠졌거나 숨었으면 이 기기다 — 고른 것은 기억해 두어 다시 붙으면 돌아온다.
-pub(super) fn shown_device<'a>(nav: &'a NavigationState, machines: &[state::MachinesColMachine]) -> &'a str {
+pub(crate) fn shown_device<'a>(nav: &'a NavigationState, machines: &[state::MachinesColMachine]) -> &'a str {
     let there = machines.iter().any(|m| m.label == nav.open_device) && !nav.hidden_devices.contains(&nav.open_device);
     if there { &nav.open_device } else { "" }
 }
@@ -399,6 +399,12 @@ impl App {
     }
 
     /// 기기 줄의 `index` 번째 기기로 간다.
+    /// 골라 갈 수 있는 기기 수. 하나뿐이면 0.
+    pub(crate) fn sidebar_device_count(&self) -> usize {
+        let count = tab_keys(&self.info.navigation, &self.info.machines_col.machines).len();
+        if count > 1 { count } else { 0 }
+    }
+
     pub(crate) fn goto_sidebar_device(&mut self, index: usize) {
         let keys = tab_keys(&self.info.navigation, &self.info.machines_col.machines);
         let Some(key) = keys.get(index).filter(|_| keys.len() > 1).cloned() else { return };

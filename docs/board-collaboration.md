@@ -29,8 +29,8 @@ only a complete, successful source can prove that its own pane disappeared.
 
 `room_number` is the number that machine's own sidebar shows for the room (the
 same as its ⌘N, from 1) — the number a person means by "room 2". It is not
-`room_id`/window index + 1: rooms that view another machine are counted after
-that machine's own rooms. Absent on older builds and for panes not on screen.
+`room_id`/window index + 1: rooms that view another machine are counted from 1
+for each machine, so read it together with the machine. Absent on older builds and for panes not on screen.
 
 Optional `background` and `subagents` list the pane's still-running background
 shells/monitors and subagents (short labels, at most 8, secret-looking labels

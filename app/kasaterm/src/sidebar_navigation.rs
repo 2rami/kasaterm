@@ -6,7 +6,7 @@ mod rooms_probe;
 pub(crate) mod activity;
 mod device_order;
 mod devices;
-pub(crate) use devices::{slide_in, wash};
+pub(crate) use devices::{shown_device, slide_in, wash};
 mod device_probe;
 mod hidden_devices;
 mod hide_probe;
