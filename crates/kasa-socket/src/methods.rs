@@ -200,6 +200,10 @@ pub fn dispatch(backend: &dyn Backend, req: Request) -> Response {
         "surface.open_url" => surface_open_url(backend, id, &req.params),
         "web.drive" => web_drive(backend, id, &req.params),
         "phone.browser" => phone_browser(backend, id, &req.params),
+        "phone.approve" => match backend.phone_approve(&req.params) {
+            Ok(value) => Response::success(id, value),
+            Err(error) => backend_err(id, error),
+        },
         "collab.snapshot" => match backend.collab_snapshot(&req.params) {
             Ok(value) => Response::success(id, value), Err(error) => backend_err(id, error),
         },
@@ -456,6 +460,7 @@ fn system_capabilities(id: Value) -> Response {
                 "surface.open_url",
                 "web.drive",
                 "phone.browser",
+                "phone.approve",
                 "surface.capture",
                 "surface.dock",
                 "surface.undock",

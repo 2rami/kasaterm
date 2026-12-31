@@ -1387,6 +1387,11 @@ pub trait Backend: Send + Sync {
     fn phone_browser(&self, _op: &str, _arg: &str, _timeout_ms: u64) -> Result<serde_json::Value> {
         anyhow::bail!("phone_browser not supported")
     }
+    /// 폰·태블릿의 사람에게 허락을 묻고 답을 기다린다(`phone.approve`, docs/remote-approval.md). `params` 는
+    /// `{title, input, from?, pane?, timeout_ms}`, 답은 `{state: allowed|denied|expired|cancelled, by?}`.
+    fn phone_approve(&self, _params: &serde_json::Value) -> Result<serde_json::Value> {
+        anyhow::bail!("phone_approve not supported")
+    }
     /// Show/hide the *main terminal* window. The web view classroom window calls
     /// this so entering the classroom can take the screen over and its
     /// red-pill button can bring the terminal back. `focus_pane` additionally

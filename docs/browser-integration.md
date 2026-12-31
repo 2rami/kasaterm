@@ -101,6 +101,9 @@ kb phone.* → kasaterm-cli phone browser → RPC phone.browser
 기존 푸시 분류 `phone-web`은 유지한다. 옛 `/phone/web/*`와 `phone web`은 복구하지 않는다.
 주인이 아닌 폰은 거절한다. 브라우저가 열려 있지 않을 때 알림은 현재 카사텀 폰 앱으로 간다.
 
+사람이 기기 앞에 없을 때의 1Password 로그인은 `kb login {"tabId", "approve": true}`가 `phone approve`(RPC `phone.approve`)로
+묻는다. 폰·태블릿의 승인 화면은 카사텀 폰 앱의 것이고, 허락 뒤 단추를 누르는 일은 브라우저가 한다([remote-approval.md](remote-approval.md)).
+
 카사텀 폰 앱의 링크 보기·설치·계정 화면은 계속 카사텀 소속이다. 별도 브라우저 앱의 탭 상태나
 프로필을 그 화면에 복제하지 않는다. 브라우저 자체 푸시와 데스크톱 탭의 폰 실시간 조작은 별도 구현 과제다.
 [예전 Chrome 거울 설계](chrome-mirror.md)는 미구현 제안이며 현재 기능의 계약이 아니다.

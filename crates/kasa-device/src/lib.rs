@@ -9,6 +9,7 @@ pub mod machines;
 pub mod mobile;
 pub mod nacho_relay;
 pub mod phone_app;
+pub mod phone_approval;
 pub mod quicktunnel;
 pub mod tunnel;
 pub mod uplink;

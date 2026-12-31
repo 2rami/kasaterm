@@ -2651,6 +2651,20 @@ impl Backend for PtyBackend {
         }
     }
 
+    fn phone_approve(&self, params: &serde_json::Value) -> Result<serde_json::Value> {
+        let title = params["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| anyhow::anyhow!("title 이 필요해요"))?;
+        let pane = params["pane"].as_str().unwrap_or("").to_string();
+        let student = self.ws.lock().unwrap().pane_character.get(&pane).cloned();
+        let who = params["from"].as_str().map(str::to_string).or(student).unwrap_or_else(|| "이 기기의 프로그램".into());
+        kasa_device::phone_approval::ask(kasa_device::phone_approval::Ask {
+            who,
+            pane,
+            title: title.to_string(),
+            input: params["input"].clone(),
+            seconds: params["timeout_ms"].as_u64().unwrap_or(kasa_device::phone_approval::LONGEST * 1000) / 1000,
+        })
+    }
+
     /// 살아 있는 토큰을 그대로 읽는다 — atomic 슬롯 로드뿐이라 GUI 스레드에
     /// 위임(`EventLoopProxy`)할 필요가 없다. `App` 상태를 안 만지는 몇 안 되는
     /// 창구다.

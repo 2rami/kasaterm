@@ -172,6 +172,7 @@ fn run() -> Result<Option<Response>> {
         ("machines", Some("connect")) => { args.remove(0); "machines:connect".to_string() }
         ("machines", Some("move")) => { args.remove(0); "machines:move".to_string() }
         ("phone", Some("browser")) => { args.remove(0); "phone:browser".to_string() }
+        ("phone", Some("approve")) => { args.remove(0); "phone:approve".to_string() }
         ("tab", _) if args.iter().any(|a| a == "--server") => {
             args.retain(|a| a != "--server");
             "tab:server".to_string()
@@ -2169,6 +2170,7 @@ const HELP_GROUPS: &[(&str, &[&str])] = &[
         "phone browser open <url> | shot [--out 경로] | text | url | eval <JS> | back | forward | reload [--timeout 초]   (카사브라우저 폰 앱)",
         "                                          폰 로그인을 데스크톱 탭으로 옮기는 일은 kb command phone.login(카사브라우저가 열쇠를 쥔다)",
         "                                          별도 카사브라우저 폰 앱에서 실행한다. 꺼져 있으면 카사텀 폰 앱으로 알림을 보낸다",
+        "phone approve <제목> [--show 이름=값 …] [--from 이름] [--timeout 초]   폰·태블릿에 허락을 묻고 답을 기다린다(길어야 120초)",
     ]),
     ("기기·네트워크", &[
         "machines [--names|--json|--history]       명부 기계 목록과 닿는 길, 끊긴 이유와 붙음·끊김 기록",
@@ -2716,6 +2718,39 @@ fn build_request(cmd: &str, args: &[String]) -> Result<Request> {
                 arg = path.to_string_lossy().into_owned();
             }
             ("phone.browser", json!({ "op": op, "arg": arg, "timeout_ms": timeout * 1000 }))
+        }
+        // phone approve — 사람이 고른 답(allowed·denied·expired)을 그대로 찍는다. 허락 뒤의 일은 부른 쪽이 한다.
+        "phone:approve" => {
+            let mut title: Vec<&str> = Vec::new();
+            let mut show = serde_json::Map::new();
+            let (mut from, mut timeout) = (None::<&str>, 120u64);
+            let mut i = 0usize;
+            while i < args.len() {
+                let value = args.get(i + 1).map(String::as_str);
+                match args[i].as_str() {
+                    "--show" => {
+                        let (name, text) = value.and_then(|v| v.split_once('=')).filter(|(name, _)| !name.trim().is_empty())
+                            .ok_or_else(|| anyhow!("--show 는 이름=값"))?;
+                        show.insert(name.trim().to_string(), json!(text));
+                        i += 2;
+                    }
+                    "--from" => { from = Some(value.ok_or_else(|| anyhow!("--from 다음에 이름"))?); i += 2; }
+                    "--timeout" => {
+                        timeout = value.and_then(|s| s.parse().ok()).filter(|s| (5..=120).contains(s))
+                            .ok_or_else(|| anyhow!("--timeout 은 5~120초"))?;
+                        i += 2;
+                    }
+                    word => { title.push(word); i += 1; }
+                }
+            }
+            let title = title.join(" ");
+            if title.trim().is_empty() {
+                return Err(anyhow!("phone approve 다음에 무엇을 허락받는지 적는다"));
+            }
+            ("phone.approve", json!({
+                "title": title, "input": show, "from": from, "timeout_ms": timeout * 1000,
+                "pane": std::env::var("KASATERM_PANE_ID").ok().filter(|s| !s.is_empty()),
+            }))
         }
         "open" => {
             let url = args
@@ -4728,6 +4763,19 @@ mod tests {
         assert!(response.ok); assert_eq!(response.result.unwrap()["accepted"],true);
         server.join().unwrap();
         assert!(api_roundtrip(&target,&Request{id:json!("test"),method:"surface.send".into(),params:json!({})}).is_err());
+    }
+
+    #[test]
+    fn phone_approve_shows_every_given_field_and_keeps_to_the_gateways_limit() {
+        let words = |list: &[&str]| list.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let ask = super::build_request("phone:approve", &words(&["1Password", "로그인", "--show", "사이트=a.example", "--show", "주소=https://a.example/?q=1", "--from", "카사브라우저"])).unwrap();
+        assert_eq!(ask.method, "phone.approve");
+        assert_eq!(ask.params["title"], "1Password 로그인");
+        assert_eq!(ask.params["input"], json!({"사이트": "a.example", "주소": "https://a.example/?q=1"}));
+        assert_eq!((ask.params["from"].as_str(), ask.params["timeout_ms"].as_u64()), (Some("카사브라우저"), Some(120_000)));
+        for wrong in [&["--show", "a=b"][..], &["제목", "--show", "값만"], &["제목", "--timeout", "600"], &["제목", "--from"]] {
+            assert!(super::build_request("phone:approve", &words(wrong)).is_err(), "{wrong:?}");
+        }
     }
 
     #[test]

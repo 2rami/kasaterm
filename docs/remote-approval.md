@@ -5,13 +5,15 @@
 > 고르기는 그 칸(데스크톱 엔진 창·폰 대화 보기·폰 종 목록의 고를 것)에서 한다 — 폰은 mod 요청 id 로 바로 답한다
 > (`/term/mod-decide`, [claude-mod-bridge.md](claude-mod-bridge.md) 「권한 요청」). 다른 맥에 뜨던 원격 승인 알림·시트도 함께 걷었다.
 > **2026-12-25 바뀜** — 이 창구를 쓰던 마지막 요청인 키체인 비밀(폰 Face ID 서명)도 걷었다. 비밀은 그 맥의 Touch ID 로만 허락한다
-> ([secret-touchid-approval.md](secret-touchid-approval.md)). 지금 버전의 데스크톱은 요청을 올리지 않고, 관문과 폰은 이전 버전이 올리는
-> 도구 요청을 받으려고 아래 창구를 남겨 둔다. 푸시 토큰·알림 창구는 계속 쓴다.
+> ([secret-touchid-approval.md](secret-touchid-approval.md)). 푸시 토큰·알림 창구는 계속 쓴다.
+> **2026-12-31 바뀜** — 데스크톱이 요청을 다시 올린다. 학생의 도구 권한이 아니라, 사람이 자리에 없을 때 이 기기의 프로그램이
+> 묻는 일이다: `kasaterm-cli phone approve`(아래 「프로그램이 묻기」). 관문과 폰은 그대로다.
 
 | 자리 | 파일 |
 |---|---|
 | 관문 창구·푸시 | `crates/kasa-gateway/src/gateway_approvals.rs` |
 | 표시 칸·비밀 가리기·지문 | `crates/kasa-identity/src/approval_text.rs` |
+| 데스크톱이 묻기 | `crates/kasa-device/src/phone_approval.rs` · RPC `phone.approve` |
 | 폰 | `mobile/lib/approvals.dart` · `mobile/lib/screens/approval_screen.dart` · `mobile/lib/push.dart` |
 
 ## 관문 창구
@@ -39,6 +41,19 @@
 알림 몸통은 모르는 키를 거절한다. 그래서 데스크톱은 새 필드에 막히면 알림을 잃지 않게 한 번 더 보낸다 — 옛 관문이 `face` 든 몸통을
 거절하면(400 `bad_request`) 얼굴 없이(한 시간 동안은 얼굴을 싣지 않는다), `waiting:blocked` 를 모르면(`bad_kind`) `done` 으로.
 409·400 은 아무 폰에도 안 쏜 답이라 다시 보내도 두 번 울리지 않는다.
+
+## 프로그램이 묻기
+
+```bash
+kasaterm-cli phone approve '1Password 로그인' --show 사이트=accounts.example.com --show 계정=alice --from 카사브라우저
+```
+
+계정의 폰·태블릿에 승인 화면을 띄우고 사람이 고를 때까지 기다려 `{"state": "allowed" | "denied" | "expired" | "cancelled", "by"}` 를
+찍는다. `--show` 의 이름과 값은 승인 화면에 그대로 나온다. 허락은 답일 뿐이고 그 뒤의 일은 부른 쪽이 한다. 부른 쪽은 허락을
+받은 뒤에도 사람이 본 것과 지금 하려는 일이 같은지 다시 본다. 관문이 준 지문과 답의 지문이 다르면 허락으로 치지 않는다.
+
+지금 쓰는 곳은 카사브라우저의 `kb login {"tabId", "approve": true}` 하나다. 1Password 확장이 페이지에 내놓은 로그인(패스키 포함)을
+사람이 허락하면 브라우저가 확장의 단추를 누른다(kasabrowser-go `docs/onepassword.md`). 잠긴 1Password 를 풀지는 못한다.
 
 ## 지키는 것
 
