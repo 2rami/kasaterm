@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 struct Service {
     machine_id: String,
@@ -20,6 +20,8 @@ struct Service {
     backend: Weak<dyn Backend>,
     routes: Mutex<HashMap<String, crate::env::Route>>,
     aliases: Mutex<HashMap<String, String>>,
+    /// 답하지 않은 관문 우회 길과 그때. `DETOUR_REST` 동안 다시 묻지 않는다.
+    quiet_detours: Mutex<HashMap<String, Instant>>,
     stop: AtomicBool,
     source_override: Option<Value>,
     /// 로컬 관측을 지금 다시 하라는 신호(`poke`). 훅·판정이 바뀐 순간 보드가 따라오게 —
@@ -33,6 +35,9 @@ const LOCAL_FALLBACK: Duration = Duration::from_secs(2);
 /// 다른 기계 판을 당겨 오는 주기. 저쪽 판도 신호로 곧장 갱신되므로 이 주기가 곧 기계 간 지연이다.
 #[cfg(feature = "net")]
 const REMOTE_EVERY: Duration = Duration::from_secs(2);
+/// 답하지 않은 관문 우회 길을 쉬게 두는 시간. 관문은 하루에 받는 요청 수가 정해져 있다(docs/home-gateway.md).
+#[cfg(feature = "net")]
+const DETOUR_REST: Duration = Duration::from_secs(60);
 
 pub struct CollectorConfig {
     pub machine_id: String,
@@ -49,9 +54,9 @@ impl Service {
             return fixed;
         }
         let mut out = crate::env::env().machines();
-        // 직통 길과 나란히 **관문 우회 길**도 세운다 — 기계 id 를 아는 기계마다 하나. 넷버드·
-        // 터널이 죽어도 폴링이 우회로 관측을 잇고, `verified_route` 는 직통이 살아 있는 한
-        // 직통을 고른다(하이브리드, 2026-09-16 지시). id 는 명부 값이거나 지난 폴링이 그
+        // 직통 길 뒤에 **관문 우회 길**도 세운다 — 기계 id 를 아는 기계마다 하나. 직통이 답하지 않는
+        // 바퀴에만 폴링이 우회로 관측을 잇고, `verified_route` 는 직통이 살아 있는 한
+        // 직통을 고른다. id 는 명부 값이거나 지난 폴링이 그
         // base 에서 본 것(`aliases`).
         let aliases = self.aliases.lock().map(|a| a.clone()).unwrap_or_default();
         let mut relays = Vec::new();
@@ -250,6 +255,7 @@ pub fn register_with_config(
         backend: Arc::downgrade(&backend),
         routes: Mutex::new(HashMap::new()),
         aliases: Mutex::new(HashMap::new()),
+        quiet_detours: Mutex::default(),
         stop: AtomicBool::new(false),
         source_override: config.source_override,
         wake: (Mutex::new(false), Condvar::new()),
@@ -519,7 +525,6 @@ async fn refresh_remotes(service: &Service, client: &reqwest::Client) {
     let machines: Vec<_> = service
         .machines()
         .into_iter()
-        // base 마다 한 번 — 한 기계에 직통·우회 두 길이 있으면 둘 다 물어 어느 쪽이 사는지 안다.
         .filter(|machine| {
             !machine.base.is_empty()
                 && machine.machine_id.as_deref() != Some(&local)
@@ -527,85 +532,99 @@ async fn refresh_remotes(service: &Service, client: &reqwest::Client) {
         })
         .take(128)
         .collect();
-    let mut pending = stream::iter(machines.into_iter().map(|machine| async move {
-        let value = fetch_json(
-            client,
-            &machine.base,
-            "/collab/board",
-            &[("scope", "local".into())],
-        )
-        .await;
-        let result =
-            value.and_then(|value| source_from_snapshot(&value, machine.machine_id.as_deref()));
-        (machine, result)
-    }))
-    .buffer_unordered(4);
     let mut resolved = HashSet::new();
     let mut failures = Vec::new();
-    while let Some((mut machine, result)) = pending.next().await {
-        if service.stop.load(Ordering::Acquire) {
-            return;
+    let (detours, direct): (Vec<_>, Vec<_>) = machines.into_iter().partition(|machine| is_relay_base(&machine.base));
+    for (detour, mut round) in [(false, direct), (true, detours)] {
+        if detour {
+            // 직통이 방금 답한 기계는 관문에 또 묻지 않는다.
+            let quiet = service.quiet_detours.lock().unwrap_or_else(|e| e.into_inner());
+            round.retain(|machine| {
+                !machine.machine_id.as_ref().is_some_and(|id| resolved.contains(id))
+                    && quiet.get(&machine.base).is_none_or(|at| at.elapsed() >= DETOUR_REST)
+            });
         }
-        let mut store = service.store.lock().unwrap_or_else(|e| e.into_inner());
-        let before = store.cursor();
-        match result {
-            Ok(source) => {
-                let id = source["machine_id"].as_str().unwrap().to_owned();
-                let previous_identity = service
-                    .aliases
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(machine.base.clone(), id.clone());
-                if let Some(previous) =
-                    previous_identity.filter(|old| !old.is_empty() && old != &id)
-                {
-                    store.fail_source(&previous, &machine.label, "route_identity_changed");
-                }
-                store.resolve_alias(&unresolved_id(&machine.base), &id);
-                if id == local {
-                    continue;
-                }
-                if !resolved.insert(id.clone()) {
-                    // 이번 바퀴에 다른 길로 이미 관측했다 — 이쪽이 직통이고 잡힌 길이 우회면
-                    // 길만 직통으로 갈아 끼운다(관측은 한 번이면 된다).
-                    let mut routes = service.routes.lock().unwrap_or_else(|e| e.into_inner());
-                    if !is_relay_base(&machine.base)
-                        && routes.get(&id).is_some_and(|m| is_relay_base(&m.base))
-                    {
-                        machine.machine_id = Some(id.clone());
-                        routes.insert(id, machine);
-                    }
-                    continue;
-                }
-                machine.machine_id = Some(id.clone());
-                if store.observe(&source).is_ok() {
-                    service
-                        .routes
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(id, machine);
-                } else {
-                    store.fail_source(&id, &machine.label, "invalid or incomplete remote data");
-                }
+        let mut pending = stream::iter(round.into_iter().map(|machine| async move {
+            let value = fetch_json(
+                client,
+                &machine.base,
+                "/collab/board",
+                &[("scope", "local".into())],
+            )
+            .await;
+            let result =
+                value.and_then(|value| source_from_snapshot(&value, machine.machine_id.as_deref()));
+            (machine, result)
+        }))
+        .buffer_unordered(4);
+        while let Some((mut machine, result)) = pending.next().await {
+            if service.stop.load(Ordering::Acquire) {
+                return;
             }
-            Err(error) => {
-                if error.to_string() == "identity_mismatch" {
-                    service
+            let mut store = service.store.lock().unwrap_or_else(|e| e.into_inner());
+            let before = store.cursor();
+            match result {
+                Ok(source) => {
+                    let id = source["machine_id"].as_str().unwrap().to_owned();
+                    let previous_identity = service
                         .aliases
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .insert(machine.base.clone(), String::new());
+                        .insert(machine.base.clone(), id.clone());
+                    if let Some(previous) =
+                        previous_identity.filter(|old| !old.is_empty() && old != &id)
+                    {
+                        store.fail_source(&previous, &machine.label, "route_identity_changed");
+                    }
+                    store.resolve_alias(&unresolved_id(&machine.base), &id);
+                    if id == local {
+                        continue;
+                    }
+                    if !resolved.insert(id.clone()) {
+                        // 이번 바퀴에 다른 길로 이미 관측했다 — 이쪽이 직통이고 잡힌 길이 우회면
+                        // 길만 직통으로 갈아 끼운다(관측은 한 번이면 된다).
+                        let mut routes = service.routes.lock().unwrap_or_else(|e| e.into_inner());
+                        if !is_relay_base(&machine.base)
+                            && routes.get(&id).is_some_and(|m| is_relay_base(&m.base))
+                        {
+                            machine.machine_id = Some(id.clone());
+                            routes.insert(id, machine);
+                        }
+                        continue;
+                    }
+                    machine.machine_id = Some(id.clone());
+                    if store.observe(&source).is_ok() {
+                        service
+                            .routes
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(id, machine);
+                    } else {
+                        store.fail_source(&id, &machine.label, "invalid or incomplete remote data");
+                    }
                 }
-                let id = machine
-                    .machine_id
-                    .clone()
-                    .or_else(|| service.aliases.lock().ok()?.get(&machine.base).cloned())
-                    .unwrap_or_else(|| unresolved_id(&machine.base));
-                failures.push((id, machine.label, error.to_string()));
+                Err(error) => {
+                    if is_relay_base(&machine.base) {
+                        service.quiet_detours.lock().unwrap_or_else(|e| e.into_inner()).insert(machine.base.clone(), Instant::now());
+                    }
+                    if error.to_string() == "identity_mismatch" {
+                        service
+                            .aliases
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(machine.base.clone(), String::new());
+                    }
+                    let id = machine
+                        .machine_id
+                        .clone()
+                        .or_else(|| service.aliases.lock().ok()?.get(&machine.base).cloned())
+                        .unwrap_or_else(|| unresolved_id(&machine.base));
+                    failures.push((id, machine.label, error.to_string()));
+                }
             }
-        }
-        if before != store.cursor() {
-            store.persist();
+            if before != store.cursor() {
+                store.persist();
+            }
         }
     }
     // A roster lease expiring means discovery stopped, not that an agent died.
@@ -1116,6 +1135,7 @@ pub(crate) mod tests {
             backend: Arc::downgrade(&object),
             routes: Mutex::new(HashMap::new()),
             aliases: Mutex::new(HashMap::new()),
+            quiet_detours: Mutex::default(),
             stop: AtomicBool::new(false),
             source_override: None,
             wake: (Mutex::new(false), Condvar::new()),
@@ -1269,6 +1289,55 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_gateway_detour_is_asked_only_when_the_direct_way_is_silent_and_rests_after_a_miss() {
+        use std::io::{Read, Write};
+        // 직통과 우회가 따로 세는 서버 둘. 우회는 늘 404 다.
+        let serve = |answer: bool| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = format!("http://{}", listener.local_addr().unwrap());
+            let (asked, up) = (Arc::new(std::sync::atomic::AtomicUsize::new(0)), Arc::new(AtomicBool::new(answer)));
+            let (count, alive) = (asked.clone(), up.clone());
+            std::thread::spawn(move || {
+                for socket in listener.incoming() {
+                    let Ok(mut socket) = socket else { return };
+                    let _ = socket.read(&mut [0; 4096]);
+                    count.fetch_add(1, Ordering::SeqCst);
+                    let body = json!({"schema_version":1,"scope":"local","sources":[{"machine_id":"remote-machine",
+                        "label":"Remote","state":"online","observed_at_ms":board::now_ms(),"complete":true}],"panes":[]}).to_string();
+                    let status = if alive.load(Ordering::SeqCst) { "200 OK" } else { "404 Not Found" };
+                    let _ = write!(socket, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                }
+            });
+            (address, asked, up)
+        };
+        let (direct, _, alive) = serve(true);
+        let (gateway, asked, _) = serve(false);
+        let route = |base: String| crate::env::Route { label: "Remote".into(), machine_id: Some("remote-machine".into()), base };
+        let backend: Arc<dyn Backend> = Arc::new(SyntheticBackend::default());
+        let service = Service {
+            machine_id: "synthetic".into(),
+            // 우회가 먼저 적혀 있어도 직통부터 묻는다.
+            configured_machines: Some(vec![route(format!("{gateway}/u/fixture/m/~remote-machine")), route(direct)]),
+            store: Mutex::new(BoardStore::new("synthetic".into(), "test".into(), None)),
+            backend: Arc::downgrade(&backend),
+            routes: Mutex::new(HashMap::new()),
+            aliases: Mutex::new(HashMap::new()),
+            quiet_detours: Mutex::default(),
+            stop: AtomicBool::new(false),
+            source_override: None,
+            wake: (Mutex::new(false), Condvar::new()),
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let client = http_client().unwrap();
+        for _ in 0..3 { runtime.block_on(refresh_remotes(&service, &client)); }
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "직통이 답하면 관문에 묻지 않는다");
+        alive.store(false, Ordering::SeqCst);
+        for _ in 0..3 { runtime.block_on(refresh_remotes(&service, &client)); }
+        assert_eq!(asked.load(Ordering::SeqCst), 1, "직통이 끊긴 바로 그 바퀴에 한 번 묻고, 답이 없으면 쉰다");
+        assert_eq!(service.store.lock().unwrap().snapshot(false)["sources"][0]["state"], "stale");
+    }
+
+    #[test]
     fn injected_remote_aliases_merge_and_failed_sources_keep_last_rows() {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1310,6 +1379,7 @@ pub(crate) mod tests {
             backend: Arc::downgrade(&backend),
             routes: Mutex::new(HashMap::new()),
             aliases: Mutex::new(HashMap::new()),
+            quiet_detours: Mutex::default(),
             stop: AtomicBool::new(false),
             source_override: None,
             wake: (Mutex::new(false), Condvar::new()),
