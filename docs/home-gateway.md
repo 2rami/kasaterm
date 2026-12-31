@@ -4,8 +4,19 @@
 [seoul-gateway.md](seoul-gateway.md), 기기끼리의 길은 [kasanet.md](kasanet.md)·[home-base.md](home-base.md).
 
 ```
-폰·데스크톱 ─► Cloudflare ─► cloudflared(집) ─► kasa-relay 127.0.0.1:8790
+폰·데스크톱 ─► pages.dev 통로(서울 지점) ─► 터널 ─► cloudflared(집) ─► kasa-relay 127.0.0.1:8790
 ```
+
+**통로**(`tools/kasa-gateway-home/front/_worker.js`)를 앞에 두는 까닭은 속도다. 프록시를 켠 이름은 국내 통신사에서 홍콩이나 미국 지점으로 붙지만, 프록시를 끄고
+pages.dev 를 가리킨 이름은 서울 지점으로 붙는다. 2026-12-31 실측, 관문까지 이어진 연결의 왕복:
+
+| 어디서 | 빌린 서버(서울) | 터널만 | 통로 + 터널 |
+|---|---|---|---|
+| SK 회선 | 13ms | 149ms (홍콩) | 43ms (서울) |
+| KT 회선 | 4ms | 870ms, 한 번 (로스앤젤레스) | 28ms (서울) |
+
+통로는 접속자 주소를 `x-kasa-client-ip` 로 넘기고, 관문은 나눠 가진 열쇠 `KASA_RELAY_FRONT_KEY` 가 맞을 때만 믿는다(`front.rs`). 통로를 지나는 요청은 Cloudflare 의
+하루 한도(무료 10만 건, 계정 전체)를 쓴다 — 넘으면 관문 전체가 안 열린다.
 
 앞단(nginx·Caddy)이 없다. 전에 Caddy 가 답하던 둘은 관문이 스스로 답한다: `/.well-known/apple-app-site-association`, 그리고
 `KASA_RELAY_LOGIN_VAULT=closed` 면 `/relay/login-vault*` 전부 503.
@@ -21,8 +32,9 @@
 | 기록 | `/Library/Logs/kasa-gateway` | |
 
 - 로그인할 수 없는 사용자 `_kasagate` 로 돈다. 같은 맥에서 사람의 계정으로 도는 프로그램은 자료와 열쇠를 읽지 못한다.
-- `tools/kasa-gateway-home/setup.sh` 를 그 맥에서 사람이 한 번 `sudo` 로 돌린다. 비밀번호 없이 되는 sudo 는 `ctl` 하나다. `ctl` 은 자료를 늘 잠가서(age) 내고,
-  이미 있는 자료를 덮지 않는다.
+- `tools/kasa-gateway-home/setup.sh` 를 그 맥에서 사람이 한 번 `sudo` 로 돌린다. 비밀번호 없이 되는 sudo 는 `ctl` 하나다. 사람의 계정으로 도는 프로그램은
+  누구나 `ctl` 을 부를 수 있으므로, 자료는 설치 때 놓은 열쇠로 잠가서만 내고, 실행 파일은 우리 팀이 `page.kasa.gateway` 로 서명한 것만 받고, 설정·자료를 넣는 명령은
+  옮긴 뒤 잠근다(`seal`). 다시 여는 `ctl unseal` 은 비밀번호를 묻는다.
 - `run.sh` 는 자료·`device-sources.json`·`sync-deny.json` 가운데 하나라도 없으면 켜지 않는다. 빈 관문이 진짜 주소에 물리면 앱들이 로그인을 버리고, 목록이 빠지면 막아 둔
   기기가 풀린다.
 

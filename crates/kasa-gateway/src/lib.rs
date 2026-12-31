@@ -4,3 +4,4 @@ pub mod gateway;
 pub mod relay_migration;
 pub mod relay;
 pub mod feedback;
+mod front;

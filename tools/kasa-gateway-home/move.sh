@@ -24,7 +24,8 @@ check() {
   kasaterm-cli sh "$home" -- sudo -n /usr/local/kasa-gateway/bin/ctl status
   kasaterm-cli sh "$home" -- "pmset -g | grep -E 'SleepDisabled|^ sleep'; pmset -g batt | head -1; df -h /System/Volumes/Data | tail -1"
   there "sudo -n sha256sum /usr/local/bin/kasa-relay | cut -c1-16; sudo -n du -sh --exclude=relay-install --exclude=login-vault --exclude=conversation-archives $state"
-  there "sudo -n test -s /etc/kasa-relay-return.key || sudo -n age-keygen -o /etc/kasa-relay-return.key 2>/dev/null; sudo -n age-keygen -y /etc/kasa-relay-return.key" | tee /dev/stderr | ctl return-key
+  # 돌아갈 열쇠가 설치할 때 놓은 것과 같은 짝인지.
+  there "sudo -n age-keygen -y /etc/kasa-relay-return.key"; kasaterm-cli sh "$home" -- cat /usr/local/kasa-gateway/etc.return
   if [ $dry = 0 ]; then ssh "$seoul" 'sudo -n tar -c -C /etc/kasa-relay --exclude="*.bak-*" --exclude="oauth-domain-backup-*" .' | ctl settings; else ctl settings </dev/null; fi
 }
 
@@ -41,7 +42,7 @@ go() {
   say "주소를 돌린다"; if [ $dry = 1 ]; then $dns move; else $dns move --apply; outside && say "밖에서 답한다" || { say "밖에서 아직 안 답한다"; false; }; fi
   trap - ERR
   say "설치 폴더를 옮긴다"; if [ $dry = 0 ]; then ssh "$seoul" "sudo -n tar -c -C $state/relay-install ." | ctl add-installs; fi
-  ctl log 30 </dev/null
+  ctl seal </dev/null; ctl log 30 </dev/null
 }
 
 # 집에서 쓰던 자료를 서울로 가져가 켠다.
@@ -52,8 +53,8 @@ back() {
       for keep in login-vault conversation-archives; do [ -e \"\$t/\$keep\" ] || sudo -n cp -a $state/\$keep \"\$t/\" 2>/dev/null || true; done
       sudo -n chown -R kasa-relay:kasa-relay \"\$t\"; sudo -n chmod 700 \"\$t\"; sudo -n mv $state $state.before-\$(date +%Y%m%d-%H%M%S); sudo -n mv \"\$t\" $state
       sudo -n rm -f /etc/kasa-relay/moved; sudo -n systemctl start kasa-relay; sleep 2; systemctl is-active kasa-relay"
-    ctl park </dev/null; $dns back --apply; outside && say "서울이 답한다"
-  else say "[보기] 자료를 잠가 서울로 → 서울 켜기 → 집 자료 치우기"; $dns back; fi
+    $dns back --apply; outside && say "서울이 답한다"
+  else say "[보기] 자료를 잠가 서울로(집은 다시 안 켜진다) → 서울 켜기"; $dns back; fi
 }
 
 case "${1:-}" in check|go|back) "$1" ;; *) sed -n 2,3p "$0"; exit 1 ;; esac

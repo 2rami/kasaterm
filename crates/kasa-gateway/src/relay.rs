@@ -42,7 +42,8 @@ pub async fn serve_with_database(
     gate.spawn_agent_chains();
     gate.spawn_account_deletions();
     gate.watch_sources();
-    let app = router().merge(crate::gateway::router(gate)).merge(crate::feedback::router());
+    let app = router().merge(crate::gateway::router(gate)).merge(crate::feedback::router())
+        .layer(axum::middleware::from_fn(crate::front::settle));
     let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     let addr = listener.local_addr()?;
     println!("[kasa-relay] listening on {addr}");
