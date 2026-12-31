@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -21,9 +21,23 @@ use crate::login_vault::vault_key::{BROWSER_SYNC, LOGIN_VAULT};
 
 const INTERVAL: Duration = Duration::from_secs(15);
 const MAX_BACKOFF: Duration = Duration::from_secs(300);
+/// 금고 열쇠에서 이 보관소의 열쇠를 가르는 이름. 관문(`gateway_login_vault.rs`)과 같아야 한다.
+const BRANCH: &str = "browser-sync";
 
 /// 관문과 열쇠를 맞춰 본 계정. 앱이 뜬 뒤 한 번, 그리고 관문 기록이 바뀌었을 때만 다시 맞춘다.
 static SETTLED: Mutex<Option<String>> = Mutex::new(None);
+
+/// 열쇠를 못 받은 채 이어서 헛돈 바퀴 수. 답이 같으면 묻는 사이를 두 배씩 늘린다 — 기기마다 15초에 세 번씩 물으면 관문 앞
+/// 통로의 하루 한도를 북마크가 다 쓴다.
+static IDLE_ROUNDS: AtomicU32 = AtomicU32::new(0);
+
+fn again() -> Duration {
+    waited(IDLE_ROUNDS.fetch_add(1, Ordering::Relaxed))
+}
+
+fn waited(rounds: u32) -> Duration {
+    MAX_BACKOFF.min(INTERVAL * 2u32.pow(rounds.min(8)))
+}
 
 fn unsettle() {
     if let Ok(mut settled) = SETTLED.lock() {
@@ -47,13 +61,19 @@ fn sync_key(account: &str, http: &Http) -> Result<Settled, SyncError> {
     let keychain = |_| SyncError::Keychain;
     let cached = BROWSER_SYNC.load(account).map_err(keychain)?;
     let settled = SETTLED.lock().is_ok_and(|settled| settled.as_deref() == Some(account));
-    let may_start = match cached {
+    let mut held = Vec::new();
+    match cached {
         Some(key) if settled => return Ok(Settled::Ready(key)),
-        // 맞추던 기기는 관문이 비면 이어서 시작한다. 금고 열쇠가 있는 기기도 그 갈래로 맞추던 기기다.
-        Some(_) => true,
-        None => LOGIN_VAULT.load(account).map_err(keychain)?.is_some() || START.lock().is_ok_and(|s| s.as_deref() == Some(account)),
-    };
-    let got = key::settle(http, may_start, &mut |key| BROWSER_SYNC.save(account, key).map_err(|_| RemoteError::Failed))?;
+        Some(key) => held.push(key),
+        None => {}
+    }
+    // 금고 열쇠가 있는 기기는 그 갈래로 맞추던 기기다.
+    if let Some(vault) = LOGIN_VAULT.load(account).map_err(keychain)? {
+        held.push(vault.subkey(BRANCH));
+    }
+    // 맞추던 기기는 관문이 비면 이어서 시작한다.
+    let may_start = !held.is_empty() || START.lock().is_ok_and(|s| s.as_deref() == Some(account));
+    let got = key::settle(http, may_start, &held, &mut |key| BROWSER_SYNC.save(account, key).map_err(|_| RemoteError::Failed))?;
     if let (Settled::Ready(_), Ok(mut settled)) = (&got, SETTLED.lock()) {
         *settled = Some(account.into());
     }
@@ -167,11 +187,11 @@ fn round() -> Duration {
         Ok(Settled::Ready(key)) => key,
         Ok(Settled::Waiting) => {
             set_status(json!({"state": "waiting_key"}));
-            return INTERVAL;
+            return again();
         }
         Ok(Settled::NotStarted) => {
             set_status(json!({"state": "not_started"}));
-            return INTERVAL;
+            return again();
         }
         Err(error) => return halt(error, &account),
     };
@@ -206,6 +226,7 @@ fn round() -> Duration {
     let _ = state.save(&path);
     match result {
         Ok(counts) => {
+            IDLE_ROUNDS.store(0, Ordering::Relaxed);
             log_counts(&counts);
             let bookmarks = state.marks.values().filter(|k| k.alive()).count();
             let devices = state.remote_tabs.values().filter(|(_, r)| !r.gone && r.device != credential.device_id).count();
@@ -262,7 +283,7 @@ fn halt(error: SyncError, account: &str) -> Duration {
     match phase {
         "offline" => MAX_BACKOFF.min(INTERVAL * 4),
         "not_allowed" => MAX_BACKOFF,
-        _ => INTERVAL,
+        _ => again(),
     }
 }
 
@@ -298,4 +319,16 @@ pub fn spawn(device_name: fn() -> Option<String>) {
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_same_answer_is_asked_for_less_and_less_often() {
+        let waits: Vec<u64> = (0..7).map(|n| waited(n).as_secs()).collect();
+        assert_eq!(waits, [15, 30, 60, 120, 240, 300, 300]);
+        assert_eq!(waited(u32::MAX), MAX_BACKOFF);
+    }
 }

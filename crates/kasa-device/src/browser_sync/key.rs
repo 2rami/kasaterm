@@ -23,11 +23,16 @@ pub enum Settled {
 /// 관문의 지금 기록을 여는 열쇠를 받아 `save` 로 둔다. 관문에 열쇠가 없으면 `may_start` 일 때만 새로 만든다 — 로그인만 했다고
 /// 북마크와 열린 탭이 올라가면 안 된다.
 ///
-/// 새로 만들 때 이 기기에 있던 열쇠는 쓰지 않는다. 관문을 비워 새로 시작하는 것이 곧 열쇠를 바꾸는 방법이라, 옛 열쇠로 다시
-/// 열면 샌 열쇠가 살아남는다.
+/// 새로 만들 때 이 기기에 있던 열쇠([held])는 쓰지 않는다. 관문을 비워 새로 시작하는 것이 곧 열쇠를 바꾸는 방법이라, 옛 열쇠로 다시
+/// 열면 샌 열쇠가 살아남는다. 기록은 있는데 맡긴 열쇠만 없을 때는 다르다. 금고 열쇠에서 갈라 쓰던 보관소가 금고 없이 옮겨지면 그렇게
+/// 되는데, 그 기록의 열쇠를 가진 기기가 다시 맡겨야 나머지가 들어온다.
+///
+/// 키체인에는 관문이 받아 준 열쇠만 둔다. 먼저 두면 거절당했을 때 이 기기가 가진 옳은 열쇠를 덮어 버린다. 관문이 열쇠를 함께
+/// 맡으니, 여기서 두지 못해도 다음에 받아 올 수 있다.
 pub fn settle(
     remote: &impl KeyRemote,
     may_start: bool,
+    held: &[VaultKey],
     save: &mut dyn FnMut(&VaultKey) -> Result<(), RemoteError>,
 ) -> Result<Settled, RemoteError> {
     if let Some(key) = remote.key()? {
@@ -38,19 +43,23 @@ pub fn settle(
         return Ok(Settled::NotStarted);
     }
     let key = VaultKey::generate().map_err(|_| RemoteError::Failed)?;
-    // 키체인에 못 두는 기기가 보관소를 열면 다시 켰을 때 제 열쇠를 모른다.
-    save(&key)?;
-    match remote.put_key(&key) {
-        Ok(()) => Ok(Settled::Ready(key)),
-        Err(RemoteError::Exists(_)) => match remote.key()? {
-            Some(first) => {
-                save(&first)?;
-                Ok(Settled::Ready(first))
-            }
-            None => Ok(Settled::Waiting),
-        },
-        Err(error) => Err(error),
+    let there = match remote.put_key(&key) {
+        Ok(()) => {
+            save(&key)?;
+            return Ok(Settled::Ready(key));
+        }
+        Err(RemoteError::Exists(key_id)) => key_id,
+        Err(error) => return Err(error),
+    };
+    if let Some(first) = remote.key()? {
+        save(&first)?;
+        return Ok(Settled::Ready(first));
     }
+    let Some(own) = held.iter().find(|key| key.key_id() == there) else { return Ok(Settled::Waiting) };
+    let own = VaultKey::from_base64(&own.to_base64()).map_err(|_| RemoteError::Failed)?;
+    remote.put_key(&own)?;
+    save(&own)?;
+    Ok(Settled::Ready(own))
 }
 
 #[cfg(test)]
@@ -105,7 +114,8 @@ mod tests {
             VaultKey::from_base64(self.0.borrow().as_deref().unwrap()).unwrap().key_id()
         }
         fn settle_if(&self, relay: &Relay, may_start: bool) -> Result<Option<String>, RemoteError> {
-            let settled = settle(relay, may_start, &mut |key| {
+            let held: Vec<VaultKey> = self.0.borrow().as_deref().map(|key| VaultKey::from_base64(key).unwrap()).into_iter().collect();
+            let settled = settle(relay, may_start, &held, &mut |key| {
                 *self.0.borrow_mut() = Some(key.to_base64().to_string());
                 Ok(())
             })?;
@@ -145,6 +155,24 @@ mod tests {
         let now = desk.settle(&relay).unwrap().unwrap();
         assert_ne!(now, leaked.key_id());
         assert_eq!(desk.key_id(), now, "키체인의 옛 열쇠도 갈린다");
+    }
+
+    /// 금고 열쇠에서 갈라 쓰던 보관소가 금고 없이 옮겨졌다: 기록은 있고 맡긴 열쇠가 없다.
+    #[test]
+    fn a_store_whose_key_the_relay_lost_takes_it_back_from_a_device_that_has_it() {
+        let branch = VaultKey::generate().unwrap().subkey("browser-sync");
+        let relay = Relay::new();
+        relay.store.init(ACCOUNT, &branch.key_id(), &branch.sign_pub(), "test", 1).unwrap();
+        let (stranger, member, late) = (Chain::default(), Chain::default(), Chain::default());
+        let other = VaultKey::generate().unwrap();
+        *stranger.0.borrow_mut() = Some(other.to_base64().to_string());
+        assert_eq!(stranger.settle(&relay).unwrap(), None);
+        assert_eq!(stranger.key_id(), other.key_id(), "거절당한 새 열쇠가 가진 열쇠를 덮지 않는다");
+        *member.0.borrow_mut() = Some(branch.to_base64().to_string());
+        assert_eq!(member.settle(&relay).unwrap(), Some(branch.key_id()));
+        assert_eq!(member.key_id(), branch.key_id());
+        assert_eq!(stranger.settle(&relay).unwrap(), Some(branch.key_id()));
+        assert_eq!(late.settle_if(&relay, false).unwrap(), Some(branch.key_id()));
     }
 
     #[test]

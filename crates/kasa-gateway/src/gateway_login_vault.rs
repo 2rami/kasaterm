@@ -620,7 +620,7 @@ mod tests {
         }
         tokio::task::spawn_blocking(move || {
             let http: Vec<Http> = https.iter().map(|cred| Http::at(cred, "/relay/browser-sync").unwrap()).collect();
-            let ask = |http: &Http, may_start: bool| settle(http, may_start, &mut |_| Ok(()));
+            let ask = |http: &Http, may_start: bool| settle(http, may_start, &[], &mut |_| Ok(()));
             assert!(matches!(ask(&http[1], false), Ok(Settled::NotStarted)));
             let Ok(Settled::Ready(key)) = ask(&http[0], true) else { panic!("시작한 데스크톱은 열쇠를 갖는다") };
             let Ok(Settled::Ready(taken)) = ask(&http[1], false) else { panic!("시작된 계정에는 그냥 합류한다") };
