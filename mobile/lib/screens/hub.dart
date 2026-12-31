@@ -916,7 +916,7 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
         folds: folds,
         open: open,
         list: _model.view.list,
-        current: PadSplit.isSplit ? _beside : null,
+        current: PadSplit.isSplit ? _beside : _lastPane[s.layoutKey],
         number: roomIndex < 9 ? roomIndex + 1 : null,
         onHead: folds ? () => unawaited(_model.openRoom(s, sourceRoom, open: !chosen)) : menu,
         onMenu: menu,

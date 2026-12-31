@@ -78,7 +78,7 @@ class HubRoomBlock extends StatelessWidget {
   /// 나뉜 모양 대신 칸과 탭을 한 줄씩 세운다.
   final bool list;
 
-  /// 나란히 선 화면의 오른쪽에 열려 있는 칸(`Pane.viewKey`).
+  /// 보고 있거나 마지막으로 본 칸(`Pane.viewKey`).
   final String? current;
 
   /// 이 방으로 오는 ⌘숫자. 키보드가 붙어 있을 때만 적는다.
@@ -95,6 +95,8 @@ class HubRoomBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    // 보는 방의 이름만 밝다(데스크톱 `room_row::paint`).
+    final watched = room.panes.any((p) => p.viewKey == current);
     final lead = folds && !open
         ? leadSeat([
             for (final p in room.panes)
@@ -128,7 +130,10 @@ class HubRoomBlock extends StatelessWidget {
                   roomName(room.title),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: watched ? scheme.onSurface : scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               if (lead != null) ...[
@@ -424,6 +429,8 @@ class _HubCellState extends State<HubCell> {
       ),
     );
     final here = p != null && widget.current == p.viewKey;
+    // 뒤에서 도는 칸은 점선이 테두리다. 겹쳐 그으면 점선 틈이 메워진다.
+    final dashed = signal == PaneSignal.behind || alsoBehind;
     Widget frame(PaneSignal? signal, Widget child) => SignalFrame(
       signal: signal,
       plate: true,
@@ -433,12 +440,16 @@ class _HubCellState extends State<HubCell> {
       child: child,
     );
     final cell = DecoratedBox(
-      decoration: here ? TwinTone.of(context).plate(corners) : const BoxDecoration(),
+      decoration: here ? BoxDecoration(color: _seatGround(Theme.of(context)), borderRadius: corners) : const BoxDecoration(),
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
           borderRadius: corners,
-          border: here ? Border.all(color: studentAccent(context, p, null), width: Look.signalEdge) : null,
+          border: here
+              ? Border.all(color: studentAccent(context, p, null), width: 2)
+              : dashed
+              ? null
+              : Border.all(color: scheme.onSurface.withValues(alpha: Look.cellEdge)),
         ),
         child: frame(
           signal,
@@ -466,6 +477,12 @@ class _HubCellState extends State<HubCell> {
       },
       child: wrapped,
     );
+  }
+
+  /// 보는 칸의 판 — 데스크톱 `theme::seat_ground(0.12)`. 밝은 테마는 흰 쪽으로 떠오른다.
+  static Color _seatGround(ThemeData theme) {
+    final base = theme.scaffoldBackgroundColor;
+    return theme.brightness == Brightness.light ? Color.lerp(base, Colors.white, 0.9)! : Color.lerp(base, theme.colorScheme.onSurface, 0.12)!;
   }
 
   Widget _content(BuildContext context, Pane? p, PaneSignal? signal) {

@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kasaterm_mobile/pane_signal.dart';
-import 'package:kasaterm_mobile/plate.dart';
 import 'package:kasaterm_mobile/screens/hub_rooms.dart';
 import 'package:kasaterm_mobile/server.dart';
 import 'package:kasaterm_mobile/student_walk.dart';
@@ -32,6 +31,14 @@ Future<void> _show(WidgetTester tester, Pane pane, {bool unseen = false, String?
   await tester.pump(const Duration(milliseconds: 300));
 }
 
+/// 칸 바깥을 두르는 판과 테두리.
+Iterable<BoxDecoration> _boxes(WidgetTester tester) => tester
+    .widgetList<DecoratedBox>(
+      find.ancestor(of: find.byType(SignalFrame), matching: find.descendant(of: find.byType(HubCell), matching: find.byType(DecoratedBox))),
+    )
+    .map((box) => box.decoration)
+    .whereType<BoxDecoration>();
+
 void main() {
   List<PaneSignal?> frames(WidgetTester tester) => [for (final f in tester.widgetList<SignalFrame>(find.byType(SignalFrame))) f.signal];
 
@@ -53,8 +60,7 @@ void main() {
   });
 
   testWidgets('판은 보는 칸에만 서고, 부르는 칸은 제 색으로 찬다', (tester) async {
-    bool plated() => tester.widgetList<DecoratedBox>(find.descendant(of: find.byType(HubCell), matching: find.byType(DecoratedBox)))
-        .any((box) => box.decoration is Plate);
+    bool plated() => _boxes(tester).any((box) => box.color != null);
     await _show(tester, _pane());
     expect(plated(), isFalse, reason: '쉬는 칸');
     final pane = _pane(status: 'working');
@@ -64,6 +70,17 @@ void main() {
     expect(plated(), isTrue);
     expect(glowAt(PaneSignal.done, 1), closeTo(0.42, 0.001));
     expect(glowAt(PaneSignal.behind, 1), 0);
+  });
+
+  testWidgets('조용한 칸은 옅은 테두리를, 보는 칸은 굵은 테두리를 두르고, 점선 칸에는 겹쳐 긋지 않는다', (tester) async {
+    double edge() => _boxes(tester).map((box) => box.border?.top.width ?? 0).reduce((a, b) => a > b ? a : b);
+    await _show(tester, _pane());
+    expect(edge(), 1);
+    final pane = _pane();
+    await _show(tester, pane, current: pane.viewKey);
+    expect(edge(), 2);
+    await _show(tester, _pane(background: const ['배포 감시']));
+    expect(edge(), 0);
   });
 
   testWidgets('묻는 칸은 무엇을 묻는지와 기다린 시간을 말한다', (tester) async {

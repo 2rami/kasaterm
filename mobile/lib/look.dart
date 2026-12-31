@@ -137,6 +137,9 @@ abstract final class Look {
   /// 목록 보기의 칸 한 줄 — 이름과 하는 일 두 줄이 선다.
   static const cellRowH = 58.0;
   static const cellGap = 4.0;
+
+  /// 칸의 옅은 테두리 — 바탕에 글자색을 섞는 몫(데스크톱 `theme::edge_on`).
+  static const cellEdge = 0.22;
   static const cellRadius = 13.0;
   static const cellFace = 32.0;
   static const cellText = 13.5;
