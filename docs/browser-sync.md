@@ -111,7 +111,8 @@ kasabrowser `docs/browser-sync.md`, 금고 열쇠와 관문 규칙은 [웹 로�
 ### 막아 둔 기기
 
 관문 환경 `KASA_RELAY_SYNC_DENY` 가 가리키는 파일(`["<기기 id 나 machine_id>", …]`)의 기기는 `/relay/browser-sync`·`/relay/login-vault` 아래를
-하나도 못 쓴다(403 `sync_not_allowed`, 로그인은 그대로). 다시 로그인하면 기기 id 가 바뀌므로 machine_id 로 적는다. 다만 machine_id 는
+하나도 못 쓴다(403 `sync_not_allowed`, 로그인은 그대로). 새 기기를 허락하거나 기기 명단에 서명하지도 못한다(403 `vouch_not_allowed`,
+[device-join.md](device-join.md)). 다시 로그인하면 기기 id 가 바뀌므로 machine_id 로 적는다. 다만 machine_id 는
 기기가 스스로 알리는 값이라, 비밀번호를 가진 사람이 새 기기인 척 로그인하는 것까지 막지는 못한다. 파일은 요청마다 읽어 재시작이 필요 없다.
 변수가 없으면 아무도 안 막고, 변수가 있는데 파일이 없거나 깨졌으면 모든 기기가 503 `sync_rules_unavailable` 로 멈춘다. 기기 번호는 서버에만 두고
 저장소에 적지 않는다.
