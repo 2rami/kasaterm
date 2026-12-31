@@ -666,6 +666,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn weather_fields_the_relay_does_not_know_travel_beside_it() {
+        let (credential, state, server) = fixture().await;
+        let (root, a, b) = rig("weather-extra");
+        let client = reqwest::Client::new();
+        let allow = || Ok(());
+        let apply = |request| apply_files(&request);
+        let sync = |paths| synchronize(&client, &credential, Stamp::fixture(), paths, &allow, &apply);
+        let weather = |paths: &Paths| local::read_json(&paths.settings, json!({})).unwrap()["weather"].clone();
+        let mine = json!({"enabled":true,"style":"showers","indicators":{"working":{"weather":"rain","edges":0}},"behind":false,
+            "devices":{"id:4af3d95d64374ea3bdf951942caf19b2":"clearNight","작업실 PC":"foggy"}});
+        local::write_private(&a.settings, &json!({"theme":"graphite","weather":mine})).unwrap();
+        sync(a.clone()).await.unwrap();
+        assert_eq!(weather(&a), mine, "sending changes nothing here");
+        let account = state.store.get("alice").unwrap().settings;
+        assert!(account["weather"].get("devices").is_none() && account["weather"]["style"] == "showers");
+        assert_eq!(account[schema::WEATHER_EXTRA]["devices"]["작업실 PC"], "foggy");
+        sync(b.clone()).await.unwrap();
+        assert_eq!(weather(&b), mine);
+        assert!(local::read_json(&b.settings, json!({})).unwrap().get(schema::WEATHER_EXTRA).is_none(), "the split never reaches the settings file");
+
+        let bars = json!({"enabled":true,"style":"showers","indicators":{"working":{"weather":null,"edges":15}}});
+        local::edit_json(&b.settings, json!({}), |v| { v["weather"] = bars.clone(); Ok(()) }).unwrap();
+        sync(b.clone()).await.unwrap();
+        sync(a.clone()).await.unwrap();
+        assert_eq!(weather(&a), bars, "clearing the per-device weather reaches the other device too");
+        server.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn a_relay_that_only_lacks_the_newest_keys_still_carries_the_rest() {
         let (credential, state, server) = fixture().await;
         let me = owner(&credential);

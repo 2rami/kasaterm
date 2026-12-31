@@ -311,10 +311,12 @@ pub fn merge_files(settings: &mut Value, machines: &mut Value, original: &Snapsh
     let current = snapshot_values(settings, machines)?;
     let remote = delta(original, expected);
     let settings = settings.as_object_mut().ok_or("settings must be an object")?;
+    super::schema::split_weather(settings);
     for (key, value) in remote.settings {
         if current.settings.get(&key) != original.settings.get(&key) { continue; }
         if value.is_null() { settings.remove(&key); } else { settings.insert(key, value); }
     }
+    super::schema::join_weather(settings);
     let rows = machines.as_array_mut().ok_or("machines must be an array")?;
     for (id, fields) in remote.machines {
         let index = rows.iter().position(|entry| shared_machine(entry).is_some_and(|shared| machine_key(entry, &shared) == id));

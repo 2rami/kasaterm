@@ -531,6 +531,18 @@ mod tests {
     }
 
     #[test]
+    fn every_chosen_field_reaches_the_account() {
+        let mut s = apply(WeatherSettings::default(), Change::WorkMark(WorkMark::Bar));
+        s = apply(apply(s, Change::Device("id:mini".into(), Some(WeatherCondition::Snow))), Change::Behind(false));
+        s.condition = WeatherCondition::Snow;
+        s.beads = false;
+        let saved = serde_json::to_value(&s).unwrap();
+        let sent = kasa_device::account_sync::schema::safe_local_settings(&serde_json::json!({"weather": saved.clone()}));
+        let fields: std::collections::BTreeMap<_, _> = sent.values().filter_map(|part| part.as_object()).flatten().collect();
+        assert_eq!(fields, saved.as_object().unwrap().iter().collect(), "한 칸이라도 걸리면 작업 표시가 통째로 안 오간다");
+    }
+
+    #[test]
     fn older_settings_fall_behind_the_text_until_turned_off() {
         let old: WeatherSettings = serde_json::from_value(serde_json::json!({"enabled": true, "style": "showers"})).unwrap();
         assert!(old.behind && old.devices.is_empty());

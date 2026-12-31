@@ -63,16 +63,19 @@ enum Kind {
     Color,
     /// 하단바·맨 아래 사용량이 보일 칸 — `{"claude": ["session", …]}`.
     Fields,
+    /// `weather` 에 뒤에 생긴 칸들(`schema::WEATHER_EXTRA`).
+    Rest,
 }
 
 pub struct Pref { pub key: &'static str, pub group: Group, kind: Kind }
 
 const fn pref(key: &'static str, group: Group, kind: Kind) -> Pref { Pref { key, group, kind } }
 
-use Group::{Layout, Terminal};
-use Kind::{Color, Fields, Flag, Number, Word, Words};
+use Group::{Layout, Terminal, Work};
+use Kind::{Color, Fields, Flag, Number, Rest, Word, Words};
 
 pub const DESKTOP: &[Pref] = &[
+    pref(super::schema::WEATHER_EXTRA, Work, Rest),
     pref("sidebar_menu_order", Layout, Words),
     pref("sidebar_menu_hidden", Layout, Words),
     pref("sidebar_menu_bottom", Layout, Words),
@@ -154,6 +157,7 @@ impl Pref {
             Words => words(value),
             Color => value.as_str().and_then(|s| s.strip_prefix('#'))
                 .is_some_and(|s| matches!(s.len(), 6 | 8) && s.bytes().all(|b| b.is_ascii_hexdigit())),
+            Rest => value.is_object() && carried(self.key, value),
             Fields => value.as_object().is_some_and(|o| o.len() <= 8
                 && o.iter().all(|(name, fields)| word(&Value::String(name.clone())) && words(fields))),
         }
@@ -202,9 +206,11 @@ mod tests {
                 Words => json!(["find", "new-room"]),
                 Color => json!("#112233"),
                 Fields => json!({"claude": ["session", "weekly"]}),
+                Rest => json!({"devices": {"id:4af3d95d": "clearNight", "작업실 PC": "foggy"}, "behind": false}),
             };
             assert!(pref.valid(&value) && carried(pref.key, &value), "{}", pref.key);
-            assert!(!pref.valid(&json!({"x": {"y": 1}})), "{}", pref.key);
+            // 뒤에 생길 칸까지 넘겨야 하는 자리라 뜻은 날씨 설정이 읽을 때 가린다.
+            if !matches!(pref.kind, Rest) { assert!(!pref.valid(&json!({"x": {"y": 1}})), "{}", pref.key); }
         }
     }
 

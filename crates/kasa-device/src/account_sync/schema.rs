@@ -63,8 +63,12 @@ fn weather_condition(value: &Value) -> bool {
 }
 
 fn weather(v: &Value) -> bool {
-    let Some(o) = v.as_object() else { return false };
-    o.len() <= 18 && o.iter().all(|(key, value)| match key.as_str() {
+    v.as_object().is_some_and(|o| o.len() <= 18 && o.iter().all(|(key, value)| weather_field(key, value)))
+}
+
+/// What every relay in service already accepts inside `weather`. A field added later goes in `WEATHER_EXTRA`.
+fn weather_field(key: &str, value: &Value) -> bool {
+    match key {
         "enabled" | "by_status" | "ignore_os" => value.is_boolean(),
         "amount" | "busy" | "your_turn" | "resting" => one_of(value, RAIN),
         "condition" => weather_condition(value),
@@ -88,7 +92,26 @@ fn weather(v: &Value) -> bool {
             matches!(k.as_str(), "streaks" | "drops" | "mist" | "ripples" | "buttons") && b.is_boolean()
         })),
         _ => false,
-    })
+    }
+}
+
+/// A relay refuses the whole `weather` value over one field it does not know, and so did this device: the first
+/// person to pick a weather per device stopped syncing the rest of it, silently. Fields outside `weather_field`
+/// travel beside it under a key relays carry without reading.
+pub const WEATHER_EXTRA: &str = "weather_extra";
+
+pub(super) fn split_weather(settings: &mut serde_json::Map<String, Value>) {
+    let Some(weather) = settings.get_mut("weather").and_then(Value::as_object_mut) else { return };
+    let (known, extra): (serde_json::Map<_, _>, serde_json::Map<_, _>) =
+        std::mem::take(weather).into_iter().partition(|(key, value)| weather_field(key, value));
+    *weather = known;
+    if !extra.is_empty() { settings.insert(WEATHER_EXTRA.into(), Value::Object(extra)); }
+}
+
+pub(super) fn join_weather(settings: &mut serde_json::Map<String, Value>) {
+    let Some(Value::Object(extra)) = settings.remove(WEATHER_EXTRA) else { return };
+    let weather = settings.entry("weather").or_insert_with(|| Value::Object(Default::default()));
+    if let Some(weather) = weather.as_object_mut() { weather.extend(extra); }
 }
 
 /// `{"<theme folder|__base>": ["name", …]}` — who new panes may get, in assignment order.
@@ -250,9 +273,9 @@ pub fn valid_machine_id(id: &str) -> bool {
 }
 
 pub fn safe_local_settings(local: &Value) -> BTreeMap<String, Value> {
-    local.as_object().into_iter().flatten()
-        .filter(|(key, value)| valid_setting(key, value))
-        .map(|(key, value)| (key.clone(), value.clone())).collect()
+    let mut settings = local.as_object().cloned().unwrap_or_default();
+    split_weather(&mut settings);
+    settings.into_iter().filter(|(key, value)| valid_setting(key, value)).collect()
 }
 
 pub fn safe_local_machine(local: &Value) -> Option<Value> {
