@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Effective December 14, 2026**
+**Effective January 1, 2027**
 
 This policy describes how KASA Terminal for desktop and mobile, KasaLauncher, and the optional features listed below handle personal data when you use a KASA Account. The Korean version is authoritative.
 
@@ -32,9 +32,9 @@ If you connect the optional GitHub App, it handles pull requests in selected rep
 - **Apple APNs.** If phone notifications are enabled, the relay registers a push token. Apple can receive the notification title, message, type, device and pane identifiers, sender, link and attachment URL where applicable for delivery to your phone. Cached avatar images are eligible for cleanup 30 days after last use. Remote approvals use public approval-key information and request and decision records, including the requesting device IP and a preview of the request. You can disable notifications in phone settings.
 - **Apple app installation.** When you request Ad Hoc enrollment, the installation service processes the unique device identifier (UDID), device name and other registration details. Apple receives the details needed to register the device for installation.
 - **Sign-in and integrations.** Google, GitHub and Apple process OAuth request data and browser connection information during sign-in and consent. Optional GitHub App and agent login sync communicate with their respective providers. Those providers govern their own processing under their privacy policies.
-- **Hosting, processors and international transfers.** The relay runs on a NAVER Cloud server in Seoul, Republic of Korea. Encrypted backups of the account database and the Ad Hoc installation service run on servers in Korea that the operator manages directly. The services below receive the information needed over the network at the time you use the related feature and keep it under their own privacy policies. International transfers rely on Article 28-8(1)(3) of the Korean Personal Information Protection Act: entrustment or storage needed to perform the contract and disclosed in this policy.
+- **Hosting, processors and international transfers.** The relay runs on a computer in Korea that the operator manages directly, and traffic to and from it passes through Cloudflare. The Korean relay that helps devices connect to each other runs on a NAVER Cloud server in Seoul, Republic of Korea. Encrypted backups of the account database and the Ad Hoc installation service run on servers in Korea that the operator manages directly. The services below receive the information needed over the network at the time you use the related feature and keep it under their own privacy policies. International transfers rely on Article 28-8(1)(3) of the Korean Personal Information Protection Act: entrustment or storage needed to perform the contract and disclosed in this policy.
 
-    - **Cloudflare, Inc. (United States)** — kasa.page public site and DNS, forwarding mail to support@kasa.page. Data: Site access data (IP and browser), support emails
+    - **Cloudflare, Inc. (United States)** — kasa.page public site and DNS, carrying traffic to and from the relay, forwarding mail to support@kasa.page. Data: Access data (IP and browser), content exchanged with the relay (sign-in requests, account and device information, sync data, and screens and conversations when devices are not connected directly), support emails. Relay traffic is decrypted and encrypted again at Cloudflare, and the operator does not store its content there
     - **Apple Inc. (United States)** — Phone notifications (APNs), Sign in with Apple, Ad Hoc device registration. Data: Push tokens and notification content, Apple sign-in requests, UDID and device name
     - **Resend (United States)** — Sending recovery email verification and password reset messages. Data: Recovery email address, verification and reset links
     - **Discord Inc. (United States)** — Delivering in-app feedback. Data: Feedback text and diagnostics
@@ -43,7 +43,7 @@ If you connect the optional GitHub App, it handles pull requests in selected rep
     - **Sionic AI Inc. (OpenGateway, Republic of Korea)** — Generating Workspace Assistant replies. Data: Conversation and task context
     - **n0 (iroh public relays, Singapore and other locations)** — Relaying connection signals between devices when the Korean relay is unavailable, and carrying the screen of a view link you open. Data: Device IP and encrypted connection signals, plus encrypted screens and conversations for view links
 
-If you do not want a transfer, do not use or turn off the related feature. Only that feature becomes unavailable; other features are unaffected. Visiting kasa.page and emailing support@kasa.page go through Cloudflare.
+If you do not want a transfer, do not use or turn off the related feature. Only that feature becomes unavailable; other features are unaffected. Traffic for features that use the relay (KASA Account, finding and connecting devices, sync and phone notifications) passes through Cloudflare. Visiting kasa.page and emailing support@kasa.page also go through Cloudflare.
 
 ## 5. Retention, deletion and your rights
 
@@ -66,4 +66,4 @@ Children under 14 cannot create a KASA Account. If KASA learns that an account b
 - Data controller: Irami (representative: Goenho Yang)
 - Business registration number: 643-20-02370
 - Privacy officer: Goenho Yang (representative), [support@kasa.page](mailto:support@kasa.page) — also the contact for access and other rights requests and privacy questions or complaints
-- Effective date: December 14, 2026
+- Effective date: January 1, 2027
