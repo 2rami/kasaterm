@@ -443,7 +443,14 @@ class _ConversationViewState extends State<ConversationView> {
   /// 그 칸 mod 의 지금. 옛 데스크톱·mod 없는 칸이면 비어 있다.
   ModLive _live = const ModLive();
   bool _liveRunning = false;
-  bool _liveGone = false;
+
+  /// 그만두거나 새로 물을 때 올린다 — 번호가 지난 바퀴는 답이 와도 버린다.
+  int _liveRound = 0;
+
+  /// 원본은 바뀐 것이 없어도 8초마다 답하므로, 이보다 오래 말이 없으면 끊긴 것이다. 그때는 답을 버리고 칸의 상태만 믿는다 —
+  /// 마지막 답을 계속 믿던 때는 다 끝난 칸에 「하는 중」이 남았다.
+  static const _liveTrust = Duration(seconds: 20);
+  Timer? _liveExpiry;
   Timer? _liveRetry;
   Completer<void>? _liveWake;
 
@@ -525,8 +532,8 @@ class _ConversationViewState extends State<ConversationView> {
     _timer?.cancel();
     _holdTimer?.cancel();
     _codexAimTimer?.cancel();
-    _liveRetry?.cancel();
-    if (_liveWake?.isCompleted == false) _liveWake!.complete();
+    _stopLive();
+    _liveExpiry?.cancel();
     BackgroundGrace.instance.removeListener(_graceChanged);
     widget.jump?.detach();
     _scroll.dispose();
@@ -538,12 +545,23 @@ class _ConversationViewState extends State<ConversationView> {
       // 뒤에 다녀오는 사이 날아가던 받기는 끊긴 연결에 매달렸을 수 있다 — 끝나길 기다리지 않고 버린 뒤 새로 받는다.
       _pollRound++;
       _polling = false;
+      _stopLive();
+      if (_live.live) _hearLive(null);
       _start();
     } else {
+      _stopLive();
       _keep();
       _timer?.cancel();
       _timer = null;
     }
+  }
+
+  /// 매달린 물음과 쉬던 차례를 버린다 — 남겨 두면 돌아올 때마다 하나씩 쌓인다.
+  void _stopLive() {
+    _liveRound++;
+    _liveRunning = false;
+    _liveRetry?.cancel();
+    if (_liveWake?.isCompleted == false) _liveWake!.complete();
   }
 
   void _start() {
@@ -556,45 +574,55 @@ class _ConversationViewState extends State<ConversationView> {
   }
 
   bool get _liveWanted =>
-      mounted && !widget.readOnly && widget.active && BackgroundGrace.instance.live && !_liveGone;
+      mounted && !widget.readOnly && widget.active && BackgroundGrace.instance.live;
 
   /// 원본의 `/term/mod-live` 에 매달린다 — 바뀔 때만 답이 온다.
   Future<void> _liveLoop() async {
     if (_liveRunning) return;
     _liveRunning = true;
+    final round = ++_liveRound;
     int? seq;
+    Future<void> nap(Duration rest) async {
+      seq = null;
+      final wake = Completer<void>();
+      _liveRetry = Timer(rest, wake.complete);
+      _liveWake = wake;
+      await wake.future;
+    }
+
     try {
-      while (_liveWanted) {
+      while (_liveWanted && round == _liveRound) {
         try {
           final next = await widget.server.modLive(
             widget.pane.id,
             machine: widget.pane.machine,
             seq: seq,
           );
-          if (!mounted) return;
+          if (!mounted || round != _liveRound) return;
+          _hearLive(next);
+          // 이 길을 모르는 이전 버전이거나, 그 앱이 막 다시 켜지는 중이라 칸을 아직 모른다.
           if (next == null) {
-            _liveGone = true;
-            return;
+            await nap(const Duration(seconds: 30));
+          } else {
+            seq = next.seq;
           }
-          seq = next.seq;
-          setState(() => _live = next);
         } on ServerException catch (e) {
-          // 닿았는데 거절한 것(이전 버전·없는 칸)은 다시 묻지 않는다. 끊김만 잠깐 뒤 다시.
+          if (!mounted || round != _liveRound) return;
           final status = e.status ?? 0;
-          if (status >= 400 && status < 500) {
-            _liveGone = true;
-            return;
-          }
-          seq = null;
-          final wake = Completer<void>();
-          _liveRetry = Timer(const Duration(seconds: 2), wake.complete);
-          _liveWake = wake;
-          await wake.future;
+          final refused = status >= 400 && status < 500;
+          if (refused) _hearLive(null);
+          await nap(Duration(seconds: refused ? 30 : 2));
         }
       }
     } finally {
-      _liveRunning = false;
+      if (round == _liveRound) _liveRunning = false;
     }
+  }
+
+  void _hearLive(ModLive? next) {
+    _liveExpiry?.cancel();
+    if (next != null) _liveExpiry = Timer(_liveTrust, () => _hearLive(null));
+    setState(() => _live = next ?? const ModLive());
   }
 
   ModLive get _liveNow {

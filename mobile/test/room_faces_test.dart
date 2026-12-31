@@ -31,6 +31,8 @@ class _Host implements RoomHost {
   Set<String> get unseenMates => const {};
   @override
   void visitMate(Pane pane) => visited.add(pane.id);
+  @override
+  void arrived(Pane pane) {}
 }
 
 Widget _screen(Pane pane) {

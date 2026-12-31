@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../device_wash.dart';
@@ -23,6 +25,11 @@ class PadSplit extends StatefulWidget {
     if (title != null) _remember(_Recent(key, page, title, subtitle));
     live._show(key, page);
     return true;
+  }
+
+  /// 나뉜 화면이면 오른쪽에, 아니면 [nav] 에 밀어 연다. 알림·공유처럼 목록 밖에서 온 것도 이 길로 연다 — 그냥 밀면 태블릿에서 목록을 덮는다.
+  static void openOrPush(NavigatorState nav, Object key, WidgetBuilder page, {String? title, String? subtitle}) {
+    if (!open(key, page, title: title, subtitle: subtitle)) unawaited(nav.push(MaterialPageRoute<void>(builder: page)));
   }
 
   /// 지금 목록과 칸이 나란히 선 화면인가.

@@ -20,6 +20,9 @@ abstract class RoomHost {
   /// 끝났는데 아직 안 본 칸들(`Pane.viewKey`).
   Set<String> get unseenMates;
 
+  /// 목록 밖(알림·이어 열기)에서 [pane] 을 열었다 — 목록도 그 기기와 방을 편다.
+  void arrived(Pane pane);
+
   /// 연 칸 자리에 다른 칸을 연다.
   void visitMate(Pane pane);
 }

@@ -47,6 +47,7 @@ import 'term_type_prefs.dart';
 import 'theme_prefs.dart';
 import 'app_icon.dart';
 import 'twins_loading.dart';
+import 'room_faces.dart';
 import 'weather/store.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
@@ -631,22 +632,26 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
     }
     final s = server;
     nav.popUntil((r) => r.isFirst);
-    nav.push(
-      MaterialPageRoute<void>(
-        // 스크롤 자리는 격자 얘기라 그 링크만 터미널 쪽으로 연다.
-        builder: (_) => TerminalScreen(
-          server: s,
-          pane: found,
-          initialScroll: link.scroll,
-          initialView: spot != null
-              ? PaneView.values.asNameMap()[spot.view]
-              : link.scroll == null
-              ? null
-              : PaneView.terminal,
-          initialChatDraft: spot?.chatDraft ?? '',
-          initialTermDraft: spot?.termDraft ?? '',
-        ),
+    RoomHost.current?.arrived(found);
+    PadSplit.openOrPush(
+      nav,
+      found.viewKey,
+      // 스크롤 자리는 격자 얘기라 그 링크만 터미널 쪽으로 연다.
+      (_) => TerminalScreen(
+        key: ValueKey(found.viewKey),
+        server: s,
+        pane: found,
+        initialScroll: link.scroll,
+        initialView: spot != null
+            ? PaneView.values.asNameMap()[spot.view]
+            : link.scroll == null
+            ? null
+            : PaneView.terminal,
+        initialChatDraft: spot?.chatDraft ?? '',
+        initialTermDraft: spot?.termDraft ?? '',
       ),
+      title: found.displayName,
+      subtitle: found.session,
     );
   }
 
@@ -675,8 +680,7 @@ class _RootScreenState extends State<RootScreen> with WidgetsBindingObserver {
       fresh = null;
       return TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane, initialView: PaneView.chat, initialShare: share);
     }
-    if (PadSplit.open(pane.viewKey, page, title: pane.displayName, subtitle: pane.session)) return;
-    unawaited(nav.push(MaterialPageRoute<void>(builder: page)));
+    PadSplit.openOrPush(nav, pane.viewKey, page, title: pane.displayName, subtitle: pane.session);
   }
 
   OverlayEntry? _approvalBanner;

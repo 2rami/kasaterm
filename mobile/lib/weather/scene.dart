@@ -23,6 +23,9 @@ abstract interface class WorkWeatherPlace implements WeatherPlace {
 
   /// 비가 자리를 채우지 않고 아랫변에 떨어져 튄다 — 연 칸 머리.
   bool get floor;
+
+  /// 글 뒤의 바탕 — 물방울이 맺히거나 윗변에서 튀지 않고 지나가기만 한다.
+  bool get behind;
 }
 
 class _ShowerFade {
@@ -486,11 +489,11 @@ class _ShowersPainter extends CustomPainter {
         ..setFloat(12, rect.width)..setFloat(13, rect.height)
         ..setFloat(15, place.indicator.edges.toDouble());
       final raining = fade.condition.material == 0;
-      if (fade.opacity > 0) draw(rect, rect.topLeft, fade, seed, raining && place.floor ? 4 : 1);
+      if (fade.opacity > 0) draw(rect, rect.topLeft, fade, seed, raining && place.floor ? 4 : place.behind ? 0 : 1);
       if (place.indicator.edges != 0) draw(rect, rect.topLeft, fade, seed, 3);
       canvas.restore();
       // The splash clears the clip on the top edge without crossing the scene's input guards.
-      if (raining && !place.floor && moving && fade.opacity > 0.28 && rect.width > 16) {
+      if (raining && !place.floor && !place.behind && moving && fade.opacity > 0.28 && rect.width > 16) {
         draw(Rect.fromLTRB(rect.left + 8, rect.top - 32, rect.right - 8, rect.top + 2),
             rect.topLeft, fade, seed, 2);
       }

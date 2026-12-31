@@ -44,6 +44,7 @@ class WorkWeather extends StatefulWidget {
     this.machine,
     required this.radius,
     this.floor = false,
+    this.behind = false,
     required this.child,
   });
 
@@ -57,6 +58,9 @@ class WorkWeather extends StatefulWidget {
 
   /// 비가 자리를 채우지 않고 아랫변에 떨어져 튄다.
   final bool floor;
+
+  /// 글 뒤의 바탕. 날씨만 그리고 프로세스바는 두르지 않는다.
+  final bool behind;
   final Widget child;
 
   @override
@@ -77,12 +81,17 @@ class _WorkWeatherState extends State<WorkWeather> implements WorkWeatherPlace {
   bool get floor => widget.floor;
 
   @override
+  bool get behind => widget.behind;
+
+  @override
   StateIndicator get indicator {
     var phase = widget.phase;
     if (phase == IndicatorPhase.idle && (widget.doneUntilMs ?? _observedDoneUntil) > DateTime.now().millisecondsSinceEpoch) {
       phase = IndicatorPhase.done;
     }
-    return phase == null ? const StateIndicator() : weather.settings.value.indicatorOn(phase, weather.deviceOf(widget.machine));
+    if (phase == null) return const StateIndicator();
+    final chosen = weather.settings.value.indicatorOn(phase, weather.deviceOf(widget.machine));
+    return widget.behind ? StateIndicator(weather: chosen.weather) : chosen;
   }
 
   @override

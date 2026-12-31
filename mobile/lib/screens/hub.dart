@@ -253,16 +253,33 @@ class _HubScreenState extends State<HubScreen> with HubInteractions implements P
   void visitMate(Pane pane) => _open(pane, swap: true);
 
   @override
-  void _open(Pane pane, {bool swap = false}) {
-    // 돌아왔을 때, 아이패드면 옆에 열어 둔 동안, 그 칸의 방이 펴져 있다.
+  void arrived(Pane pane) {
+    final s = _settle(pane);
+    if (s != null && s != _model.shown) {
+      if (_hubScroll.hasClients) _hubScroll.jumpTo(0);
+      unawaited(_model.show(s));
+    }
+    setState(() => _beside = pane.viewKey);
+  }
+
+  /// 연 칸을 그 기기와 방의 마지막 칸으로 적고 방을 편다 — 돌아왔을 때, 아이패드면 옆에 열어 둔 동안, 그 칸의 방이 펴져 있다.
+  HubSection? _settle(Pane pane) {
+    HubSection? home;
     for (final s in _model.sections) {
       for (final r in s.rooms) {
         if (!r.panes.any((p) => p.viewKey == pane.viewKey)) continue;
+        home ??= s;
         _lastPane[s.layoutKey] = pane.viewKey;
         _lastInRoom[(s.layoutKey, r.layoutKey)] = pane.viewKey;
         unawaited(_model.openRoom(s, r));
       }
     }
+    return home;
+  }
+
+  @override
+  void _open(Pane pane, {bool swap = false}) {
+    _settle(pane);
     final server = widget.server;
     Widget page(BuildContext _) => TerminalScreen(key: ValueKey(pane.viewKey), server: server, pane: pane);
     if (PadSplit.open(pane.viewKey, page, title: pane.displayName, subtitle: pane.session)) {

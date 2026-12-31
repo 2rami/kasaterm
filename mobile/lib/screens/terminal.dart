@@ -21,6 +21,7 @@ import '../key_bar_prefs.dart';
 import '../live_input.dart';
 import '../resume_spot.dart';
 import '../room_faces.dart';
+import '../weather/store.dart';
 import '../push.dart';
 import '../apple_look.dart';
 import 'pad_split.dart';
@@ -1151,12 +1152,34 @@ class _TerminalScreenState extends State<_Terminal> {
     ),
   );
 
+  /// 말풍선 뒤에 내리는 그 칸의 날씨 — 데스크톱의 「터미널 글자 뒤에도 내리기」와 같은 설정을 따른다.
+  Widget _weatherBehind(TermSession s, Pane pane) => IgnorePointer(
+    child: ValueListenableBuilder(
+      valueListenable: weather.settings,
+      builder: (_, settings, _) => !settings.behind
+          ? const SizedBox.shrink()
+          : WeatherScene(
+              workOnly: true,
+              child: WorkWeather(
+                id: '${pane.viewKey}|behind',
+                phase: s.state == TermState.gone ? null : paneIndicatorPhase(pane),
+                doneUntilMs: pane.doneUntilMs,
+                machine: pane.machine,
+                radius: BorderRadius.zero,
+                behind: true,
+                child: const SizedBox.expand(),
+              ),
+            ),
+    ),
+  );
+
   /// 대화는 화면을 다 쓰고 앱바와 입력줄이 그 위에 뜬다 — 뒤로 지나는 글과 그림이 유리에 비친다.
   Widget _chatPage(BuildContext context, TermSession s, Pane pane, {required Color accent, required bool chat}) => SafeArea(
     top: false,
     bottom: false,
     child: Stack(
       children: [
+        Positioned.fill(top: MediaQuery.paddingOf(context).top, child: _weatherBehind(s, pane)),
         Positioned.fill(
           child: _swipeArea(WeatherScene(
             child: SelectionArea(
