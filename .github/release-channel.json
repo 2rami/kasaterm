@@ -6,6 +6,6 @@
   ],
   "promote": true,
   "schema": "kasaterm-release-channel/1",
-  "source_commit": "88c19362b64a2200c3cab4843a284f0c5a797a0b",
-  "tag": "v0.2.439"
+  "source_commit": "ffdaab50a12e185a75d191a35908d6e9ba4ac628",
+  "tag": "v0.2.440"
 }
