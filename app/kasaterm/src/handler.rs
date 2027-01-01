@@ -6376,53 +6376,16 @@ impl ApplicationHandler<UserEvent> for App {
                         self.preedit = text;
                     }
                     Ime::Commit(text) => {
-                        // Remember the committed text at the current cursor so
-                        // the overlay keeps it visible until the PTY echo lands
-                        // and moves the cursor (render_frame retires it then).
-                        // Without this the next syllable's preedit is drawn over
-                        // the not-yet-echoed commit — fast typing looked like
-                        // everything composing in one spot, then appearing at
-                        // once. Consecutive commits at the same (un-echoed) spot
-                        // accumulate so a burst keeps its order.
                         let current_surface = self.target_surface();
                         let owner_surface = crate::input::platform_commit_surface(
                             self.os_ime_surface.take(),
                             self.ime_focus.as_ref(),
-                            current_surface.clone(),
+                            current_surface,
                         );
-                        let before = (owner_surface == current_surface)
-                            .then(|| {
-                                self.ws.lock().ok().and_then(|ws| {
-                                    ws.active_pane.clone().and_then(|id| {
-                                        ws.panes
-                                            .get(&id)
-                                            .and_then(|p| p.term())
-                                            .map(|t| (t.cursor_row, t.cursor_col))
-                                    })
-                                })
-                            })
-                            .flatten();
-                        self.commit_overlay = match self.commit_overlay.take() {
-                            Some((prev, pos, surface))
-                                if Some(pos) == before && Some(&surface) == owner_surface.as_ref() =>
-                            {
-                                Some((format!("{prev}{text}"), pos, surface))
-                            }
-                            _ => before.and_then(|b| {
-                                owner_surface
-                                    .clone()
-                                    .map(|surface| (text.clone(), b, surface))
-                            }),
-                        };
                         self.in_preedit = false;
                         self.preedit.clear();
                         if !self.shell_edit_insert_text(owner_surface.as_deref(), &text) {
-                            self.send_bytes_to_surface(owner_surface.as_deref(), text.as_bytes());
-                            // 거울은 먼저 보여 주기가 같은 글을 그린다 — 덮개까지 두면 두 번 보인다.
-                            let surface = owner_surface.clone().or_else(|| self.target_surface());
-                            if surface.is_some_and(|id| kasa_remote::remote::is_remote_pane(&id) && crate::echo_predict::trust(&id)) {
-                                self.commit_overlay = None;
-                            }
+                            self.send_composed(owner_surface.as_deref(), text.as_bytes());
                         }
                     }
                 }
@@ -7461,6 +7424,7 @@ impl ApplicationHandler<UserEvent> for App {
                 .chain(web_visual_deadline)
                 // 칸 안 움직이는 그림의 다음 장 — 보이는 것이 없으면 만기도 없다.
                 .chain(crate::inline_result::anim::due())
+                .chain(crate::echo_predict::closing_deadline())
                 // 조용한 셸에서도 이사·복원 명령이 제때 발사되어야 한다. 이 만기를
                 // 빼면 다음 키 입력이나 무관한 출력이 올 때까지 실행이 밀린다.
                 .chain(self.settings_frame_deadline())
@@ -7500,7 +7464,7 @@ impl ApplicationHandler<UserEvent> for App {
             if update_moving {
                 self.chrome_dirty = true;
             }
-            if self.media_preview.active() || anim_due {
+            if self.media_preview.active() || anim_due || crate::echo_predict::close_due(Instant::now()) {
                 self.chrome_dirty = true;
             }
             if let Some(w) = &self.window {

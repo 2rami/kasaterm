@@ -1397,20 +1397,14 @@ impl App {
             let owner = self.os_ime_surface.as_deref().or_else(||
                 self.ime_focus.as_ref().and_then(crate::ImeFocus::terminal_surface));
             let composing = if owner == Some(tab_pid.as_str()) { self.preedit.as_str() } else { "" };
-            let display = match (&self.commit_overlay, pane.term()) {
-                (Some((text, before, owner)), Some(raw)) if owner == &tab_pid
-                    && *before == (raw.cursor_row, raw.cursor_col) => format!("{text}{composing}"),
-                _ => composing.to_owned(),
-            };
             let ahead = pane.term()
                 .and_then(|raw| crate::echo_predict::shown(&tab_pid, (raw.cursor_row, raw.cursor_col)))
                 .unwrap_or_default();
-            let display = format!("{ahead}{display}");
             let accent = ws.pane_character.get(&tab_pid).and_then(|name|
                 theme::character_accent_n(name, theme::character_ordinal(&ws.pane_character, &tab_pid)))
                 .unwrap_or_else(theme::cursor);
             preedit::insert(&mut composed, (t.cursor_row as usize, t.cursor_col as usize),
-                &display, theme::cursor_on_pane(accent))
+                &ahead, composing, theme::cursor_on_pane(accent))
         });
         let foreground = if let Some(placed) = &preedit_cursor {
             let source_map = placed.source_map.iter().map(|row| row.iter().map(|at| {

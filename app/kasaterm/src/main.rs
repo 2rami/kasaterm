@@ -5417,14 +5417,6 @@ struct App {
     /// this separate from `ime_focus` prevents that late commit from landing
     /// in the newly-active terminal.
     os_ime_surface: Option<String>,
-    /// (committed text, cursor-at-commit, owner surface). gpu paints frames so fast it
-    /// draws the moment AFTER a syllable commits but BEFORE the shell's
-    /// echo arrives, so the preedit ("ㄴ") briefly shows where the
-    /// committed glyph ("안") will land. We overlay the committed text
-    /// in front of the preedit until the echo lands (cursor advances ⇒
-    /// `cursor != stored`), which is what sugarloaf got for free by
-    /// being slow enough to wait for the echo.
-    commit_overlay: Option<(String, (u16, u16), String)>,
     /// True between `Ime::Enabled` and `Ime::Disabled`. Tracks whether
     /// the OS IME owns this keyboard at all — when active, Hangul (and
     /// other CJK) keystrokes are double-delivered (KeyboardInput.text
@@ -6417,7 +6409,6 @@ impl App {
             in_preedit: false,
             ime_cursor_px: None,
             os_ime_surface: None,
-            commit_overlay: None,
             ime_active: false,
             hangul: kasa_ime::Composer::new(),
             ime_focus: None,

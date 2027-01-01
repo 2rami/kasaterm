@@ -561,9 +561,9 @@ fn take_ime_handoff(
 }
 
 impl App {
-    /// 거울 칸의 지금 커서와 열 수 — 그 칸이 보이는 활성 칸이고 커서가 보이며 지난 줄을 보고 있지 않을 때만.
+    /// 칸의 지금 커서와 열 수 — 그 칸이 보이는 활성 칸이고 커서가 보이며 지난 줄을 보고 있지 않을 때만.
     /// 먼저 보여 주기(`echo_predict`)는 그때만 커서 자리를 믿는다.
-    pub(crate) fn mirror_cursor(&self, surface: &str) -> Option<((u16, u16), u16)> {
+    pub(crate) fn typing_cursor(&self, surface: &str) -> Option<((u16, u16), u16)> {
         if self.target_surface().as_deref() != Some(surface) {
             return None;
         }
@@ -583,6 +583,16 @@ impl App {
     /// pane, and routing that commit through `send_bytes` would put the final
     /// syllable in the newly-focused terminal.
     pub(crate) fn send_bytes_to_surface(&self, surface: Option<&str>, bytes: &[u8]) {
+        self.send_typed(surface, bytes, false);
+    }
+
+    /// 조합이 끝난 글자로 시작하는 글을 보낸다. 조합 중에 이미 보인 글자라 칸이 다시 그릴 때까지 그 자리에 둔다.
+    pub(crate) fn send_composed(&self, surface: Option<&str>, bytes: &[u8]) {
+        let target = surface.is_none().then(|| self.target_surface()).flatten();
+        self.send_typed(surface.or(target.as_deref()), bytes, true);
+    }
+
+    fn send_typed(&self, surface: Option<&str>, bytes: &[u8], composed: bool) {
         use kasa_pty::input_trace::note;
         if bytes.is_empty() {
             return;
@@ -612,8 +622,8 @@ impl App {
                 let mirror = kasa_remote::remote::is_remote_pane(pid);
                 if result.is_ok() {
                     crate::frame_pace::typed(pid);
-                    if mirror {
-                        crate::echo_predict::sent(pid, bytes, self.mirror_cursor(pid));
+                    if mirror || composed || crate::echo_predict::waiting(pid) {
+                        crate::echo_predict::sent(pid, bytes, self.typing_cursor(pid), composed);
                     }
                 }
                 let step = if mirror { "mirror" } else { "pty" };
@@ -3553,7 +3563,7 @@ impl App {
                         // mid-syllable already does this; control
                         // letters should too.
                         if let Some(flushed) = self.hangul.flush() {
-                            self.send_bytes(flushed.as_bytes());
+                            self.send_composed(None, flushed.as_bytes());
                             self.preedit.clear();
                             self.in_preedit = false;
                         }
@@ -3789,29 +3799,9 @@ impl App {
                         if let Some(c) = t.chars().next() {
                             if (0x3130..=0x318F).contains(&(c as u32)) {
                                 if let Some(commit) = self.hangul.feed(c) {
-                                    // Remember the committed text + cursor
-                                    // so the overlay can show it until the
-                                    // shell echo catches up (cursor moves).
-                                    let before = self.ws.lock().ok().and_then(|ws| {
-                                        ws.active_pane.clone().and_then(|id| {
-                                            ws.panes
-                                                .get(&id)
-                                                .and_then(|p| p.term())
-                                                .map(|t| (t.cursor_row, t.cursor_col))
-                                        })
-                                    });
-                                    self.commit_overlay = self
-                                        .target_surface()
-                                        .and_then(|surface| {
-                                            before.map(|b| (commit.clone(), b, surface))
-                                        });
                                     self.input_buf.push_str(&commit);
                                     if !self.shell_edit_insert_text(None, &commit) {
-                                        self.send_bytes(commit.as_bytes());
-                                        // 거울은 먼저 보여 주기가 같은 글을 그린다 — 덮개까지 두면 두 번 보인다.
-                                        if self.target_surface().is_some_and(|id| kasa_remote::remote::is_remote_pane(&id) && crate::echo_predict::trust(&id)) {
-                                            self.commit_overlay = None;
-                                        }
+                                        self.send_composed(None, commit.as_bytes());
                                     }
                                 }
                                 self.preedit = self.hangul.preedit().unwrap_or_default();
@@ -3881,14 +3871,15 @@ impl App {
             // both arrive in one write. Send the committed syllable, let
             // it land, then the control byte. The gap is below human
             // perception and only happens on the (rare) control keypress.
-            self.send_bytes(&commit_prefix);
+            self.send_composed(None, &commit_prefix);
             std::thread::sleep(std::time::Duration::from_millis(12));
             self.send_bytes(&bytes);
         } else {
             // Plain text after a flush has no submit race — ship it in one
             // write so the syllable and the next char stay together.
             commit_prefix.extend_from_slice(&bytes);
-            self.send_bytes(&commit_prefix);
+            self.send_composed(None, &commit_prefix);
+            self.chrome_dirty = true;
         }
     }
 }

@@ -340,7 +340,6 @@ impl App {
             active_surface.as_deref(),
         )
         .to_string();
-        let commit_overlay = self.commit_overlay.clone();
         // Active pane's font multiplier — the overlay anchors to this same
         // pane (see pane_origin below), so its cell size must match the
         // pane's zoomed glyphs, not the base grid.
@@ -407,28 +406,13 @@ impl App {
                             .unwrap_or(source_cols),
                     };
                     let (base_row, base_col) = (cur_row, cur_col);
-                    // Until the committed syllable's echo lands (cursor
-                    // still where it was at commit time), draw the
-                    // committed text in front of the preedit at that spot.
-                    //
-                    // PTY 가 없는 pane(편집기·이미지)은 위에서 (0,0) 을 기본으로
-                    // 받는다. 거기에 조합 문자열을 그리면 **줄번호 거터 위에
-                    // 유령**이 뜨고, raw 편집기는 자기 문서 캐럿에 preedit 을
-                    // 따로 그리므로 같은 글자가 두 군데 보인다(사용자: "입력이
-                    // 동시에 되고"). 터미널 오버레이는 터미널일 때만 그린다.
+                    // PTY 가 없는 pane(편집기·이미지)은 위에서 (0,0) 을 기본으로 받는다. 거기에 조합 글자를 그리면 **줄번호 거터
+                    // 위에 유령**이 뜨고, raw 편집기는 자기 문서 캐럿에 preedit 을 따로 그려 같은 글자가 두 군데 보인다.
                     let ahead = active_surface.as_deref()
                         .and_then(|surface| crate::echo_predict::shown(surface, (raw_row, raw_col)))
                         .unwrap_or_default();
-                    let (display, prow, pcol) = match &commit_overlay {
-                        _ if pane.term().is_none() || cur_col >= fit_cols || cur_row >= fit_rows || position.is_none() => (String::new(), base_row, base_col),
-                        Some((ctext, before, owner))
-                            if active_surface.as_deref() == Some(owner.as_str())
-                                && *before == (raw_row, raw_col) =>
-                        {
-                            (format!("{ahead}{ctext}{preedit_text}"), base_row, base_col)
-                        }
-                        _ => (format!("{ahead}{preedit_text}"), base_row, base_col),
-                    };
+                    let off = pane.term().is_none() || cur_col >= fit_cols || cur_row >= fit_rows || position.is_none();
+                    let (display, prow, pcol) = (if off { String::new() } else { format!("{ahead}{preedit_text}") }, base_row, base_col);
                     Some((
                         cur_row,
                         cur_col,
@@ -1492,8 +1476,10 @@ impl App {
         let mut overlay = self.gpu_overlay_snapshot();
         if let Some(placed) = &preedit_cursor {
             let (row, col) = placed.cursor;
-            overlay.preedit_row = row as u16;
-            overlay.preedit_col = col as u16;
+            (overlay.preedit_row, overlay.preedit_col) = (row as u16, col as u16);
+            // 조합 없이 보낸 글자만 먼저 그린 장에서는 커서가 그 글자 뒤에 그대로 선다.
+            (overlay.cursor_row, overlay.cursor_col) = (overlay.preedit_row, overlay.preedit_col);
+            overlay.cursor_draw_col = f32::from(overlay.cursor_col);
         }
         overlay.marks = self.find_marks();
         if self.scroll_glides.moving() {
@@ -1501,10 +1487,10 @@ impl App {
         }
         self.palette_filter();
         self.sync_ime_cursor_area(&overlay);
-        if preedit_cursor.is_some() {
+        if let Some(placed) = &preedit_cursor {
             // The display grid already inserted the composition and its suffix.
             overlay.preedit.clear();
-            overlay.cursor_visible = false;
+            overlay.cursor_visible &= placed.spans.is_empty();
             overlay.suggestion.clear();
         }
         let now = Instant::now();
@@ -5577,30 +5563,8 @@ impl App {
             self.resize_backend(cols, rows);
             self.chrome_dirty = true;
         }
-        // commit_overlay's job ends the moment the echo lands and moves
-        // the cursor. Retire it permanently then — otherwise erasing
-        // back to the commit position re-satisfies `cursor == stored`
-        // and the stale "안" reappears.
-        if let Some((before, owner)) = self
-            .commit_overlay
-            .as_ref()
-            .map(|(_, b, owner)| (*b, owner.clone()))
-        {
-            let active_surface = self.target_surface();
-            let cur = self.ws.lock().ok().and_then(|ws| {
-                ws.active_pane.clone().and_then(|id| {
-                    ws.panes
-                        .get(&id)
-                        .and_then(|p| p.term())
-                        .map(|t| (t.cursor_row, t.cursor_col))
-                })
-            });
-            if active_surface.as_deref() != Some(owner.as_str()) || cur != Some(before) {
-                self.commit_overlay = None;
-            }
-        }
-        // 먼저 그린 거울 글자를 이번 장의 원본 화면과 맞춘다 — 합성보다 먼저여야 메아리가 온 장에 두 번 안 보인다.
-        if let Some(surface) = self.target_surface().filter(|id| kasa_remote::remote::is_remote_pane(id)) {
+        // 먼저 그린 글자를 이번 장의 화면과 맞춘다 — 합성보다 먼저여야 메아리가 온 장에 두 번 안 보인다.
+        if let Some(surface) = self.target_surface() {
             if let Ok(ws) = self.ws.lock() {
                 if let Some(t) = ws.active_pane.as_ref().and_then(|id| ws.panes.get(id)).and_then(|p| p.term()) {
                     crate::echo_predict::reconcile(&surface, (t.cursor_row, t.cursor_col), |r, c| {
