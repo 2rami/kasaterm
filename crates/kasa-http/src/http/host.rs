@@ -52,10 +52,12 @@ async fn machines_announce_handler(body: axum::body::Bytes) -> impl IntoResponse
         return err("`label` 과 `port` 가 필요해요");
     }
     let s = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or_default();
-    kasa_device::machines::announce_guest(label, port, s("host"), s("home"), s("build"));
-    // 알림에 실린 카사넷 id 는 믿지 않는다 — 토큰만 가진 원격도 이 창구를 부를 수 있다. 대신 곧바로
+    let kasanet = v.get("kasanet").filter(|k| !k.is_null());
+    let id = kasanet.and_then(|k| k.get("id")?.as_str()).unwrap_or_default();
+    let news = kasa_device::machines::announce_guest(label, port, s("host"), s("home"), s("build"), id);
+    // 알림에 실린 카사넷 id 는 믿지 않는다 — 토큰만 가진 원격도 이 창구를 부를 수 있다. 대신 새 소식이면 곧바로
     // 한 바퀴 돌려 그 손님 길(루프백)로 /version 을 물어 배우게 한다.
-    if v.get("kasanet").is_some_and(|k| !k.is_null()) {
+    if news && kasanet.is_some() {
         kasa_device::machines::poke();
     }
     Json(serde_json::json!({ "ok": true }))

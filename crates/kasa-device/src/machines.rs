@@ -154,7 +154,14 @@ struct Guest {
     host: String,
     home: String,
     build: String,
+    kasanet: String,
     at: Instant,
+}
+
+impl Guest {
+    fn says_the_same(&self, other: &Guest) -> bool {
+        (&self.base, &self.host, &self.home, &self.build, &self.kasanet) == (&other.base, &other.host, &other.home, &other.build, &other.kasanet)
+    }
 }
 const GUEST_FORGET: Duration = Duration::from_secs(600);
 fn guests() -> &'static Mutex<HashMap<String, Guest>> {
@@ -164,28 +171,31 @@ fn guests() -> &'static Mutex<HashMap<String, Guest>> {
 
 /// `POST /machines/announce` 의 본체 — 상대가 「나는 <label>, 이 포트로 오면 된다」고
 /// 알려 온다. 포트는 상대 ssh 가 이 기계에 열어 둔 `-R` 이라 루프백으로 닿는다.
-pub fn announce_guest(label: &str, port: u16, host: &str, home: &str, build: &str) {
+/// `kasanet` 은 그 기기의 카사넷 id. 처음이거나 지난번과 다른 말이면 true — 부른 쪽은 그때만 한 바퀴를 앞당긴다.
+/// 상대는 바퀴마다 알려 오므로, 받을 때마다 앞당기면 서로 명부에 든 두 기기가 쉬지 않고 되묻는다.
+pub fn announce_guest(label: &str, port: u16, host: &str, home: &str, build: &str, kasanet: &str) -> bool {
     let label = label.trim();
     if label.is_empty() || port == 0 {
-        return;
+        return false;
     }
-    if let Ok(mut g) = guests().lock() {
-        let fresh = !g.contains_key(label);
-        g.insert(
-            label.to_string(),
-            Guest {
-                base: format!("http://127.0.0.1:{port}"),
-                host: host.trim().to_string(),
-                home: home.trim().to_string(),
-                build: build.trim().to_string(),
-                at: Instant::now(),
-            },
-        );
-        if fresh {
-            eprintln!("[machines] {label} 이(가) 알려 옴: 127.0.0.1:{port} (빌드 {build})");
-        }
+    let guest = Guest {
+        base: format!("http://127.0.0.1:{port}"),
+        host: host.trim().to_string(),
+        home: home.trim().to_string(),
+        build: build.trim().to_string(),
+        kasanet: kasanet.trim().to_string(),
+        at: Instant::now(),
+    };
+    let Ok(mut g) = guests().lock() else { return false };
+    let before = g.insert(label.to_string(), guest.clone());
+    if before.is_none() {
+        eprintln!("[machines] {label} 이(가) 알려 옴: 127.0.0.1:{port} (빌드 {build})");
     }
-    GUESTS_VERSION.fetch_add(1, Ordering::Relaxed);
+    let news = before.is_none_or(|before| !before.says_the_same(&guest));
+    if news {
+        GUESTS_VERSION.fetch_add(1, Ordering::Relaxed);
+    }
+    news
 }
 
 /// 알려 온 기계들을 명부 항목으로. 파일 명부와 이름이 겹치면 파일 쪽이 이긴다 —
@@ -2612,7 +2622,7 @@ mod tests {
     #[test]
     fn announced_guest_joins_the_roster_without_a_file_entry() {
         std::env::set_var("KASATERM_MACHINES", r#"[{"label":"명부","ssh":"listed"}]"#);
-        announce_guest("손님", 19123, "guest.local", "/Users/guest", "abc123");
+        announce_guest("손님", 19123, "guest.local", "/Users/guest", "abc123", "");
         let all = machines();
         let g = all.iter().find(|m| m.label == "손님").expect("알려 온 기계가 목록에 선다");
         assert!(g.guest);
@@ -2620,11 +2630,24 @@ mod tests {
         assert!(!g.tunneled, "알려 온 기계로는 이쪽이 터널을 들지 않는다");
         assert!(g.roots.iter().any(|(_, r)| r == "/Users/guest"));
         // 파일 항목과 이름이 겹치면 파일 쪽이 이긴다.
-        announce_guest("명부", 19124, "", "", "");
+        announce_guest("명부", 19124, "", "", "", "");
         let listed = machines().into_iter().filter(|m| m.label == "명부").collect::<Vec<_>>();
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].guest);
         std::env::remove_var("KASATERM_MACHINES");
+    }
+
+    #[test]
+    fn a_repeated_announcement_is_not_news() {
+        let say = |port, build, id| announce_guest("되풀이", port, "h.local", "/Users/h", build, id);
+        assert!(say(19125, "aaa", "id1"), "처음 알려 오면 바로 배우러 간다");
+        for _ in 0..3 {
+            assert!(!say(19125, "aaa", "id1"), "바퀴마다 오는 같은 말에 한 바퀴를 앞당기면 두 기기가 서로를 끝없이 깨운다");
+        }
+        assert!(say(19125, "bbb", "id1"), "버전이 바뀌었다");
+        assert!(say(19125, "bbb", "id2"), "카사넷 열쇠가 바뀌었다");
+        assert!(say(19126, "bbb", "id2"), "오는 길이 바뀌었다");
+        assert!(!say(19126, "bbb", "id2"));
     }
 
     #[test]
