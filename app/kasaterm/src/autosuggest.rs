@@ -14,6 +14,15 @@ use crate::UserEvent;
 struct Question {
     line: String,
     here: Here,
+    /// 거울 칸이면 그 기기의 주소와 원본 칸 번호 — 기록도 폴더도 그쪽 것이라 그쪽에 묻는다.
+    remote: Option<(String, String)>,
+}
+
+fn ask_remote(base: &str, pane: &str, line: &str) -> Option<String> {
+    let encode = |text: &str| text.bytes().map(|b| format!("%{b:02X}")).collect::<String>();
+    let path = format!("/term/suggest?pane={}&text={}", encode(pane), encode(line));
+    let found = kasa_remote::remote::remote_get_json_bounded(base, &path, 64 * 1024).ok()?;
+    found["commands"][0].as_str().filter(|full| full.starts_with(line)).map(str::to_owned)
 }
 
 enum Job {
@@ -49,7 +58,7 @@ impl Suggester {
                         }
                     }
                     let Some(question) = ask else { continue };
-                    let full = {
+                    let full = if let Some((base, pane)) = &question.remote { ask_remote(base, pane, &question.line) } else {
                         let mut history = store.lock().unwrap();
                         history.refresh(runs.clone());
                         suggest(&history, &question.line, &question.here)
@@ -79,8 +88,8 @@ impl Suggester {
     }
 
     /// `line` 뒤에 이어 보일 글. 답이 오면 다시 그리게 한다.
-    pub(crate) fn rest(&mut self, line: &str, here: Here) -> Option<String> {
-        let question = Question { line: line.to_owned(), here };
+    pub(crate) fn rest(&mut self, line: &str, here: Here, remote: Option<(String, String)>) -> Option<String> {
+        let question = Question { line: line.to_owned(), here, remote };
         if self.asked.as_ref() != Some(&question) {
             self.send(Job::Ask(question.clone()));
             self.asked = Some(question);

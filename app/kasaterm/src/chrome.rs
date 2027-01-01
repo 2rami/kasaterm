@@ -2594,11 +2594,9 @@ impl App {
         }
         let Some(surface) = self.target_surface() else { return };
         let Some(line) = self.suggestible_line(&surface).filter(|line| !line.trim().is_empty()) else { return };
-        let mut here = self.pty.get(&surface).map(|pty| kasa_git::shell_history::here(pty)).unwrap_or_default();
-        if self.pty.get(&surface).is_none_or(|pty| pty.is_external()) {
-            here.dir = None;
-        }
-        self.current_suggestion = self.autosuggest.rest(&line, here);
+        let remote = kasa_remote::remote::remote_info(&surface).map(|info| (info.base, info.remote_id));
+        let here = self.pty.get(&surface).filter(|pty| !pty.is_external()).map(|pty| kasa_git::shell_history::here(pty)).unwrap_or_default();
+        self.current_suggestion = self.autosuggest.rest(&line, here, remote);
     }
 
     fn suggestible_line(&self, surface: &str) -> Option<String> {

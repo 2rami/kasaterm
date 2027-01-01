@@ -1,5 +1,5 @@
 //! 셸의 Tab 완성 목록. 후보는 셸(zsh)이 아는 그대로 받고(`shell_edit/complete.zsh`), 여기는 커서 곁에 펴고 치는 대로 좁히고
-//! 고른 번호를 돌려준다. 목록을 줄 줄 모르는 셸과 다른 기기의 거울에서는 Tab 을 그대로 보낸다.
+//! 고른 번호를 돌려준다. 거울 칸이면 원본 기기의 셸이 준다. 목록을 줄 줄 모르는 셸에서는 Tab 을 그대로 보낸다.
 
 use std::collections::HashMap;
 
@@ -138,7 +138,7 @@ impl App {
             return true;
         }
         if !plain || event.logical_key != Key::Named(NamedKey::Tab) { return false; }
-        let Some(surface) = self.active_shell_editor().filter(|id| self.pty.get(id).is_some_and(|pty| pty.shell_completes() && !pty.is_external())) else { return false };
+        let Some(surface) = self.active_shell_editor().filter(|id| self.pty.get(id).is_some_and(|pty| pty.shell_completes())) else { return false };
         // 입력줄을 화면에서 못 읽으면 좁히지도 거두지도 못한다.
         if self.selection.is_some() || self.shell_editor_has_selection() || self.shell_prompt_grid(&surface).is_none() { return false; }
         let before = self.hangul.flush().unwrap_or_default();
@@ -169,10 +169,12 @@ impl App {
                 self.shell_menus.asked = None;
                 self.shell_menus.menu = None;
                 if !found.rows.is_empty() && active.as_deref() == Some(&surface) {
-                    let here = self.pty.get(&surface).map(|pty| kasa_git::shell_history::here(pty)).unwrap_or_default();
                     let part = found.rows[0].part.clone();
                     let head = found.line.strip_suffix(part.as_str()).unwrap_or(&found.line).to_owned();
-                    arrange(&mut found.rows, &self.autosuggest.words_after(&head, &here));
+                    // 이 기기의 기록은 다른 기기 셸에서 무엇을 자주 쳤는지 모른다.
+                    let used = self.pty.get(&surface).filter(|pty| !pty.is_external())
+                        .map(|pty| self.autosuggest.words_after(&head, &kasa_git::shell_history::here(pty))).unwrap_or_default();
+                    arrange(&mut found.rows, &used);
                     let shown = narrow(&found.rows, "");
                     self.shell_menus.menu = Some(Menu { surface, found, typed: String::new(), shown, at: 0, first: 0, wide: 0.0, word_wide: 0.0, panel: None, hits: Vec::new(), wheel: 0.0 });
                 }
