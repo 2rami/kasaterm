@@ -105,6 +105,7 @@ Future<(ChatServer, ChatSession)> _openChat(
         pane: target,
         session: session,
         pickImage: () async => _png,
+        editImage: null,
         pickFiles: pickFiles,
         initialShare: share,
       ),

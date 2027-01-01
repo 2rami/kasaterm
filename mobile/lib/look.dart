@@ -185,6 +185,15 @@ abstract final class Look {
 
   /// 대화 보기 입력줄 위, 붙여 두고 아직 안 보낸 사진.
   static const attachThumb = 48.0;
+
+  /// 붙이기 전 사진 편집(design.md 「사진 편집」) — 펜 굵기, 색 동그라미, 자르기 손잡이의 굵기·팔 길이·잡히는 거리, 이보다 작게
+  /// 끈 가리기는 잘못 누른 것으로 본다.
+  static const photoPen = 4.0;
+  static const photoInk = 26.0;
+  static const photoGrip = 4.0;
+  static const photoGripArm = 22.0;
+  static const photoGrab = 28.0;
+  static const photoCoverMin = 6.0;
   static const inputMaxLines = 6;
 
   /// 학생 화면 터미널 ↔ 대화 밀기(design.md 「터미널 ↔ 대화 밀기」). 가로가 세로의 이 배수 이상일

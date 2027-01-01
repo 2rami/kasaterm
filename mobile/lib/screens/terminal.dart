@@ -44,6 +44,7 @@ import 'conversation_view.dart';
 import 'palette.dart';
 import 'pane_actions.dart';
 import 'pane_info_sheet.dart';
+import 'photo_editor.dart';
 import 'settings_terminal.dart';
 import 'share_page.dart';
 import 'shell_blocks_view.dart';
@@ -59,6 +60,7 @@ class TerminalScreen extends StatelessWidget {
     this.initialScroll,
     this.session,
     this.pickImage,
+    this.editImage = editAttachmentImage,
     this.pickFiles,
     this.initialShare,
     this.initialView,
@@ -84,6 +86,8 @@ class TerminalScreen extends StatelessWidget {
   final TermSession? session;
   @visibleForTesting
   final Future<Uint8List?> Function()? pickImage;
+  @visibleForTesting
+  final Future<Uint8List?> Function(BuildContext, Uint8List)? editImage;
   @visibleForTesting
   final Future<List<LocalFile>> Function()? pickFiles;
 
@@ -1415,6 +1419,7 @@ class _TerminalScreenState extends State<_Terminal> {
     // 대화 보기는 입력줄 위 미리보기가 같은 말을 한다 — 알림 띠가 입력줄을 덮지 않게.
     confirm: !chat,
     pickImage: widget.screen.pickImage ?? pickAttachmentImage,
+    editImage: widget.screen.editImage,
     enabled:
         s.state == TermState.connected &&
         !_sending &&

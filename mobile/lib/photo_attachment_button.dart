@@ -19,6 +19,7 @@ class PhotoAttachmentButton extends StatefulWidget {
     this.confirm = true,
     this.disabledReason,
     this.pickImage = pickAttachmentImage,
+    this.editImage,
     this.pickFiles,
     this.onFiles,
   });
@@ -38,6 +39,9 @@ class PhotoAttachmentButton extends StatefulWidget {
   /// 붙였다는 알림 띠. 붙인 사진을 화면이 따로 보여 주면 끈다.
   final bool confirm;
   final Future<Uint8List?> Function() pickImage;
+
+  /// 고른 사진을 붙이기 전에 손보는 화면 — null 을 돌려주면 붙이지 않는다.
+  final Future<Uint8List?> Function(BuildContext, Uint8List)? editImage;
 
   /// 있으면 누를 때 사진·파일을 고른다. 고른 파일은 [onFiles] 가 붙인다(그 기계에 두고 경로를 상자에).
   final Future<List<LocalFile>> Function()? pickFiles;
@@ -60,13 +64,18 @@ class _PhotoAttachmentButtonState extends State<PhotoAttachmentButton> {
     setState(() => _busy = true);
     widget.onBusy?.call(true);
     try {
-      final bytes = await widget.pickImage();
-      if (bytes == null || !mounted) return;
-      if (widget.pane.id != pane.id ||
-          widget.pane.machine != pane.machine ||
-          widget.server != server ||
-          !(ModalRoute.of(context)?.isCurrent ?? true)) {
-        return;
+      bool here() =>
+          mounted &&
+          widget.pane.id == pane.id &&
+          widget.pane.machine == pane.machine &&
+          widget.server == server &&
+          (ModalRoute.of(context)?.isCurrent ?? true);
+      var bytes = await widget.pickImage();
+      if (bytes == null || !here()) return;
+      if (widget.editImage case final edit?) {
+        if (!mounted) return;
+        bytes = await edit(context, bytes);
+        if (bytes == null || !here()) return;
       }
       if (!widget.enabled) {
         _message('연결이 끊겨 사진을 보내지 않았어요. 다시 연결되면 첨부해 주세요.');

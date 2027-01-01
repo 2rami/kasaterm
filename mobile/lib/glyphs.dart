@@ -11,6 +11,7 @@ import 'package:flutter/material.dart' show IconData, Icons;
 abstract final class Glyphs {
   static bool get _apple => defaultTargetPlatform == TargetPlatform.iOS;
 
+  static IconData get undo => _apple ? CupertinoIcons.arrow_uturn_left : Icons.undo;
   static IconData get unfold_more => _apple ? CupertinoIcons.chevron_up_chevron_down : Icons.unfold_more;
   static IconData get tab_docs => _apple ? CupertinoIcons.folder : Icons.folder_outlined;
   static IconData get tab_settings => _apple ? CupertinoIcons.gear : Icons.settings_outlined;
@@ -60,6 +61,7 @@ abstract final class Glyphs {
   static IconData get content_paste_go_rounded => _apple ? CupertinoIcons.doc_on_clipboard : Icons.content_paste_go_rounded;
   static IconData get content_paste_rounded => _apple ? CupertinoIcons.doc_on_clipboard : Icons.content_paste_rounded;
   static IconData get copy => _apple ? CupertinoIcons.doc_on_doc : Icons.copy;
+  static IconData get crop => _apple ? CupertinoIcons.crop : Icons.crop;
   static IconData get crop_square_rounded => _apple ? CupertinoIcons.square : Icons.crop_square_rounded;
   static IconData get dark_mode_outlined => _apple ? CupertinoIcons.moon : Icons.dark_mode_outlined;
   static IconData get delete_outline => _apple ? CupertinoIcons.trash : Icons.delete_outline;
@@ -155,6 +157,7 @@ abstract final class Glyphs {
   static IconData get replay => _apple ? CupertinoIcons.arrow_counterclockwise : Icons.replay;
   static IconData get reply_rounded => _apple ? CupertinoIcons.arrowshape_turn_up_left : Icons.reply_rounded;
   static IconData get restart_alt => _apple ? CupertinoIcons.arrow_counterclockwise : Icons.restart_alt;
+  static IconData get rotate_right => _apple ? CupertinoIcons.rotate_right : Icons.rotate_right;
   static IconData get rounded_corner_rounded => _apple ? CupertinoIcons.square : Icons.rounded_corner_rounded;
   static IconData get search => _apple ? CupertinoIcons.search : Icons.search;
   static IconData get search_off => _apple ? CupertinoIcons.search : Icons.search_off;
