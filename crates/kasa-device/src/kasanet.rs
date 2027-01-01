@@ -417,30 +417,52 @@ pub fn route_base(base: &str) -> String {
         .unwrap_or_else(|| base.to_string())
 }
 
-/// 루프백 base 로 물은 `/version` 의 `kasanet` 을 배운다. 상대를 허용 목록에 넣고 그 base 의 입구에 잇는다.
+/// 루프백 base 로 물은 `/version` 의 `kasanet` 을 배운다.
 pub fn learn(base: &str, kasanet: &Value) {
-    let Some(n) = NODE.get() else { return };
-    if loopback(base).is_none() {
-        return;
+    if let Some(n) = NODE.get() {
+        learn_version(n, base, kasanet);
     }
-    let Some((addr, port)) = peer::from_json(kasanet) else {
-        return;
-    };
+}
+
+/// 계정 명단이 알린 주소를 배운다(`roster::own_node`).
+pub(crate) fn learn_listed(base: &str, node: &Value) {
+    if let Some(n) = NODE.get() {
+        learn_address(n, base, node);
+    }
+}
+
+/// `/version` 은 그 기기가 가진 것을 다 싣는다 — 화면 서비스·보기 앱 칸이 없으면 없어진 것이다.
+fn learn_version(n: &Node, base: &str, kasanet: &Value) {
+    let Some(link) = learn_address(n, base, kasanet) else { return };
+    if let Ok(mut bases) = n.bases.lock() {
+        let screen = kasanet.get("screen").and_then(Value::as_bool).unwrap_or(false);
+        bases.insert(key(base), (link.id(), screen));
+    }
+    learn_screen_node(n, base, kasanet.get("screen_node"));
+    learn_view(n, base, kasanet.get("view_id"));
+    if let Some(fit) = kasanet.get("home") {
+        fit::learn(link.id(), fit);
+    }
+}
+
+/// 상대를 허용 목록에 넣고 그 base 의 입구에 잇는다. 명단의 주소에는 이어지는 데 드는 칸만 있으니, 나머지 칸은 없어도
+/// 「없어졌다」로 읽지 않고 배워 둔 그대로 둔다.
+fn learn_address(n: &Node, base: &str, kasanet: &Value) -> Option<Link> {
+    loopback(base)?;
+    let (addr, port) = peer::from_json(kasanet)?;
     if n.phones.lock().is_ok_and(|p| p.contains_key(&addr.id)) || crate::roster::is_removed(&addr.id) {
-        return;
+        return None;
     }
     if addr.id == n.endpoint.id() {
         static WARNED: OnceLock<()> = OnceLock::new();
         if WARNED.set(()).is_ok() {
             eprintln!("[kasanet] {base} 가 이 기기와 같은 키를 쓴다 — 격리 인스턴스라면 KASATERM_KASANET_KEY 를 따로 줘라");
         }
-        return;
+        return None;
     }
     let fresh = n.allow.insert(addr.id);
     let link = {
-        let Ok(mut links) = n.links.lock() else {
-            return;
-        };
+        let mut links = n.links.lock().ok()?;
         match links.get(&addr.id) {
             Some(link) => {
                 link.set_addr(addr);
@@ -450,19 +472,14 @@ pub fn learn(base: &str, kasanet: &Value) {
                 let _rt = n.handle.enter();
                 let link = Link::start(n.endpoint.clone(), addr, n.trust.clone());
                 links.insert(link.id(), link.clone());
-                tokio::spawn(log_changes(base.to_string(), link.clone()));
+                log_changes(base.to_string(), &link);
                 link
             }
         }
     };
     if let Ok(mut bases) = n.bases.lock() {
-        let screen = kasanet.get("screen").and_then(Value::as_bool).unwrap_or(false);
+        let screen = bases.get(&key(base)).is_some_and(|(id, screen)| *id == link.id() && *screen);
         bases.insert(key(base), (link.id(), screen));
-    }
-    learn_screen_node(n, base, kasanet.get("screen_node"));
-    learn_view(n, base, kasanet.get("view_id"));
-    if let Some(fit) = kasanet.get("home") {
-        fit::learn(link.id(), fit);
     }
     home::mind(&link);
     if fresh {
@@ -473,8 +490,9 @@ pub fn learn(base: &str, kasanet: &Value) {
     }
     if let Some(route) = route_for(n, base) {
         let _rt = n.handle.enter();
-        route.set_link(link, port);
+        route.set_link(link.clone(), port);
     }
+    Some(link)
 }
 
 /// 이 기기의 카사넷 열쇠 — 기기 명단에 서명한다.
@@ -498,7 +516,7 @@ pub(crate) fn learn_account(base: &str, node: &Value) {
         if let Ok(mut bases) = n.account_bases.lock() {
             bases.insert(key(base));
         }
-        learn(base, node);
+        learn_address(n, base, node);
     }
 }
 
@@ -539,7 +557,7 @@ fn learn_screen_node(n: &Node, base: &str, node: Option<&Value>) {
                 let _rt = n.handle.enter();
                 let link = Link::start_alpn(n.endpoint.clone(), addr, n.trust.clone(), SCREEN_LINK_ALPN);
                 eprintln!("[kasanet] {base} 화면 서비스 {} 길 시작", link.id().fmt_short());
-                tokio::spawn(log_changes(format!("{base} 화면 서비스"), link.clone()));
+                log_changes(format!("{base} 화면 서비스"), &link);
                 screens.insert(key(base), link);
             }
         },
@@ -837,31 +855,34 @@ async fn log_phone_paths() {
 }
 
 /// 길이 바뀔 때만 한 줄 — 「왜 ssh 로 가나」를 앱 로그에서 바로 읽게.
-async fn log_changes(base: String, link: Link) {
-    let mut rx = link.subscribe();
-    let mut said_error: Option<String> = None;
-    loop {
-        tokio::select! {
-            changed = rx.changed() => if changed.is_err() { return },
-            _ = tokio::time::sleep(Duration::from_secs(10)) => {
-                let error = link.last_error();
-                if error.is_some() && error != said_error && !link.state().carries_data() {
-                    eprintln!("[kasanet] {base} ({}) {}", link.id().fmt_short(), error.as_deref().unwrap_or_default());
-                    said_error = error;
+fn log_changes(base: String, link: &Link) {
+    let (id, mut rx, link) = (link.id().fmt_short(), link.subscribe(), link.downgrade());
+    tokio::spawn(async move {
+        let mut said_error: Option<String> = None;
+        loop {
+            tokio::select! {
+                changed = rx.changed() => if changed.is_err() { return },
+                _ = tokio::time::sleep(Duration::from_secs(10)) => {
+                    let Some(link) = link.upgrade() else { return };
+                    let error = link.last_error();
+                    if error.is_some() && error != said_error && !link.state().carries_data() {
+                        eprintln!("[kasanet] {base} ({id}) {}", error.as_deref().unwrap_or_default());
+                        said_error = error;
+                    }
+                    continue;
                 }
-                continue;
             }
+            let state = *rx.borrow_and_update();
+            let what = match state {
+                LinkState::Direct { rtt } => format!("직통 {}ms", rtt.as_millis()),
+                LinkState::TrustedRelay { rtt } => format!("자체 중계 {}ms", rtt.as_millis()),
+                LinkState::Home { rtt } => format!("본진을 거쳐 {}ms", rtt.as_millis()),
+                LinkState::Relay => "공용 중계만 — 원래 길로 보낸다".into(),
+                LinkState::Down => "끊김 — 원래 길로 보낸다".into(),
+            };
+            eprintln!("[kasanet] {base} ({id}) {what}");
         }
-        let state = *rx.borrow_and_update();
-        let what = match state {
-            LinkState::Direct { rtt } => format!("직통 {}ms", rtt.as_millis()),
-            LinkState::TrustedRelay { rtt } => format!("자체 중계 {}ms", rtt.as_millis()),
-            LinkState::Home { rtt } => format!("본진을 거쳐 {}ms", rtt.as_millis()),
-            LinkState::Relay => "공용 중계만 — 원래 길로 보낸다".into(),
-            LinkState::Down => "끊김 — 원래 길로 보낸다".into(),
-        };
-        eprintln!("[kasanet] {base} ({}) {what}", link.id().fmt_short());
-    }
+    });
 }
 
 /// 그 기기가 화면 스트림을 받는 버전인가(`/version` 의 `kasanet.screen`, 또는 화면 서비스 노드).
@@ -1000,5 +1021,119 @@ mod tests {
         assert_eq!(loopback("http://127.0.0.1"), None);
         assert_eq!(loopback("http://127.0.0.1:8765/m/peer"), None);
         assert_eq!(loopback("http://localhost:8765/prefix/?token=fixture"), None);
+    }
+
+    const BASE: &str = "http://127.0.0.1:18795";
+
+    async fn endpoint(key: SecretKey, allow: &AllowList) -> Endpoint {
+        kasa_net::builder(presets::Minimal, key, allow)
+            .relay_mode(kasa_net::iroh::RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled)
+            .clear_ip_transports()
+            .bind_addr((std::net::Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .bind()
+            .await
+            .unwrap()
+    }
+
+    async fn test_node() -> Node {
+        let allow = AllowList::default();
+        let endpoint = endpoint(SecretKey::generate(), &allow).await;
+        let fwd = FwdServer::new([]);
+        Node {
+            router: Router::builder(endpoint.clone()).accept(fwd::ALPN, fwd.clone()).spawn(),
+            endpoint,
+            allow,
+            fwd,
+            trust: RelayTrust::default(),
+            mcp_port: 0,
+            handle: tokio::runtime::Handle::current(),
+            links: Mutex::default(),
+            routes: Mutex::default(),
+            account_bases: Mutex::default(),
+            bases: Mutex::default(),
+            screens: Mutex::default(),
+            views: Mutex::default(),
+            account_views: Mutex::default(),
+            phones: Mutex::default(),
+        }
+    }
+
+    /// 화면 서비스 노드에 살아 있는 연결 수와 지금까지 받은 수.
+    #[derive(Debug, Clone, Default)]
+    struct Live(Arc<std::sync::atomic::AtomicUsize>, Arc<std::sync::atomic::AtomicUsize>);
+
+    impl Live {
+        async fn becomes(&self, want: usize) -> bool {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.0.load(std::sync::atomic::Ordering::SeqCst) != want {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .is_ok()
+        }
+    }
+
+    impl ProtocolHandler for Live {
+        async fn accept(&self, conn: Connection) -> Result<(), AcceptError> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            conn.closed().await;
+            self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    fn address(ep: &Endpoint) -> Value {
+        let addrs: Vec<String> = ep.bound_sockets().iter().map(|a| a.to_string()).collect();
+        serde_json::json!({ "id": ep.id().to_string(), "addrs": addrs })
+    }
+
+    async fn screen_service(n: &Node) -> (Router, Live, Value) {
+        let (allow, live) = (AllowList::default(), Live::default());
+        allow.insert(n.endpoint.id());
+        let ep = endpoint(SecretKey::generate(), &allow).await;
+        let node = address(&ep);
+        (Router::builder(ep).accept(SCREEN_LINK_ALPN, live.clone()).spawn(), live, node)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_forgotten_screen_link_closes_its_connection() {
+        let n = test_node().await;
+        let (_service, live, node) = screen_service(&n).await;
+        learn_screen_node(&n, BASE, Some(&node));
+        assert!(live.becomes(1).await, "화면 서비스와 길이 선다");
+        learn_screen_node(&n, BASE, None);
+        assert!(live.becomes(0).await, "목록에서 빠진 길은 연결도 닫는다");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_account_listing_leaves_what_version_taught() {
+        let n = test_node().await;
+        let (_service, live, service) = screen_service(&n).await;
+        let app = endpoint(SecretKey::generate(), &AllowList::default()).await;
+        let mut listed = address(&app);
+        listed["port"] = 8765.into();
+        let view = SecretKey::generate().public();
+        let mut version = listed.clone();
+        version["screen"] = true.into();
+        version["screen_node"] = service;
+        version["view_id"] = view.to_string().into();
+
+        for _ in 0..3 {
+            learn_version(&n, BASE, &version);
+            assert!(live.becomes(1).await);
+            learn_address(&n, BASE, &listed);
+        }
+        assert!(n.screens.lock().unwrap().contains_key(BASE), "명단에 화면 서비스 칸이 없어도 길을 놓지 않는다");
+        assert!(n.allow.contains(&view), "보기 앱 허락도 그대로다");
+        assert_eq!(n.bases.lock().unwrap().get(BASE), Some(&(app.id(), true)));
+        assert_eq!(live.1.load(std::sync::atomic::Ordering::SeqCst), 1, "되풀이해 배워도 한 번만 잇는다");
+
+        learn_version(&n, BASE, &listed);
+        assert!(live.becomes(0).await, "`/version` 에서 빠지면 서비스가 없어진 것이다");
+        assert!(!n.allow.contains(&view));
     }
 }

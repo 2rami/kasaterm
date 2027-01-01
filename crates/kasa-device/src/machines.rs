@@ -239,7 +239,7 @@ pub fn set_account_machines(list: Vec<AccountMachine>) {
     for machine in &list {
         let known = listed.iter().find(|(_, id)| *id == machine.machine_id);
         match known {
-            Some((base, _)) => crate::kasanet::learn(base, &machine.node),
+            Some((base, _)) => crate::kasanet::learn_listed(base, &machine.node),
             None => crate::kasanet::learn_account(&account_base(&machine.machine_id), &machine.node),
         }
     }

@@ -184,7 +184,8 @@ impl Link {
         self.inner.detour.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
-    pub(crate) fn downgrade(&self) -> WeakLink {
+    /// 뒤에서 오래 도는 일은 `Link` 대신 이것을 쥔다 — `Link` 를 하나라도 쥐고 있으면 목록에서 빼도 연결이 안 닫힌다.
+    pub fn downgrade(&self) -> WeakLink {
         WeakLink(Arc::downgrade(&self.inner))
     }
 
@@ -222,10 +223,10 @@ impl Link {
 }
 
 /// 길을 살려 두지 않는 손잡이 — 본진 길을 돌보는 일이 다 쓴 연결을 붙들지 않게.
-pub(crate) struct WeakLink(Weak<Inner>);
+pub struct WeakLink(Weak<Inner>);
 
 impl WeakLink {
-    pub(crate) fn upgrade(&self) -> Option<Link> {
+    pub fn upgrade(&self) -> Option<Link> {
         self.0.upgrade().map(|inner| Link { inner })
     }
 }
