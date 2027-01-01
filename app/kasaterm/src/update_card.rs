@@ -940,8 +940,42 @@ pub(crate) struct Shown {
     /// 리그 — 이 단계에서 이미 눌렀다.
     pub pressed: bool,
     pub shots: u32,
-    /// 「내 기기」가 묻지 않고 받기 시작한 판 — 받다 실패해도 같은 판을 되풀이해 받지 않는다.
-    pub fetched_on_its_own: Option<String>,
+    /// 「내 기기」가 묻지 않고 받기 시작한 버전.
+    pub fetched_on_its_own: Option<OwnFetch>,
+}
+
+/// 같은 버전을 저절로 받아 보는 횟수. 망이 잠깐 끊긴 것은 다음 확인 때 다시 받고, 늘 실패하는 버전은 되풀이해 받지 않는다.
+const OWN_FETCHES: u8 = 3;
+
+pub(crate) struct OwnFetch {
+    version: String,
+    tries: u8,
+    failed: bool,
+}
+
+impl OwnFetch {
+    /// 단계를 보고 저절로 받을지 정한다 — 처음 찾았거나 앞서 받다 실패했을 때만. 사람이 그만둔 버전은 다시 받지 않는다.
+    pub(crate) fn due(own: &mut Option<OwnFetch>, stage: Option<&Stage>) -> bool {
+        match (stage, own.as_mut()) {
+            (Some(Stage::Failed { .. }), Some(own)) => {
+                own.failed = true;
+                false
+            }
+            (Some(Stage::Found { version, .. }), Some(own)) if own.version == *version => {
+                let again = own.failed && own.tries < OWN_FETCHES;
+                if again {
+                    own.tries += 1;
+                    own.failed = false;
+                }
+                again
+            }
+            (Some(Stage::Found { version, .. }), _) => {
+                *own = Some(OwnFetch { version: version.clone(), tries: 1, failed: false });
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Shown {
@@ -1064,6 +1098,24 @@ mod tests {
 
     fn facts() -> Facts {
         Facts { later_installs: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_broken_download_is_fetched_again_but_not_forever() {
+        let found = |v: &str| Stage::Found { version: v.into(), note: None };
+        let failed = Stage::Failed { message: "망이 끊겼어요".into() };
+        let mut own = None;
+        assert!(OwnFetch::due(&mut own, Some(&found("1.0.0"))));
+        assert!(!OwnFetch::due(&mut own, Some(&found("1.0.0"))), "받기를 누른 직후");
+        assert!(!OwnFetch::due(&mut own, None));
+        assert!(!OwnFetch::due(&mut own, Some(&found("1.0.0"))), "사람이 그만뒀다");
+        for _ in 1..OWN_FETCHES {
+            assert!(!OwnFetch::due(&mut own, Some(&failed)));
+            assert!(OwnFetch::due(&mut own, Some(&found("1.0.0"))));
+        }
+        assert!(!OwnFetch::due(&mut own, Some(&failed)));
+        assert!(!OwnFetch::due(&mut own, Some(&found("1.0.0"))), "늘 실패하는 버전");
+        assert!(OwnFetch::due(&mut own, Some(&found("1.0.1"))));
     }
 
     #[test]

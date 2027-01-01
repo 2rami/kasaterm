@@ -728,19 +728,31 @@ fn sq(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// 도우미 셸 스크립트. 강제 종료가 없고, 기다림엔 상한이 있고, 상태는 `<id>.events` 에 줄로만 남긴다.
+/// 앱과 같은 실행 파일로 떠서 셸을 쥐는 프로세스의 첫 인자. 앱이 꺼져도 남는다.
+pub const HOLDER_ARG: &str = "--pty-holder";
+
+/// 맥 도우미의 「앱이 떠 있나」 `running` 셸 함수 — 재시작·업데이트 도우미가 같이 쓴다.
 /// 앱은 명령줄이 **실행 파일 경로로 시작하는** 프로세스로만 센다 — 도우미 자신의 명령줄에도 그
 /// 경로 글자가 들어 있어, 부분일치로 세면 자기를 「이미 떠 있는 다른 앱」으로 읽는다(검사로 잡았다).
+/// 셸을 쥐는 프로세스는 실행 파일이 같아도 앱이 아니다. 앱으로 세면 앱을 끄기만 하고 다시 안 띄운다.
+pub(crate) fn sh_running_fn(app_exe: &str) -> String {
+    let exe = sq(app_exe);
+    format!(
+        r#"running() {{ /bin/ps -Axww -o pid=,command= | /usr/bin/awk -v exe={exe} -v skip="$1" '{{ cmd = $0; sub(/^ *[0-9]+ /, "", cmd); if (index(cmd, exe) == 1 && index(cmd, exe " {HOLDER_ARG} ") != 1 && $1 != skip) {{ print $1; exit }} }}'; }}"#
+    )
+}
+
+/// 도우미 셸 스크립트. 강제 종료가 없고, 기다림엔 상한이 있고, 상태는 `<id>.events` 에 줄로만 남긴다.
 pub fn helper_script(spec: &HelperSpec) -> Result<String> {
     ensure!(valid_job_id(&spec.job_id), "invalid job id");
     ensure!(!spec.launch.is_empty(), "launch command is empty");
     let events = sq(&events_path(&spec.dir, &spec.job_id).display().to_string());
-    let exe = sq(&spec.app_exe);
+    let running = sh_running_fn(&spec.app_exe);
     let launch = spec.launch.iter().map(|a| sq(a)).collect::<Vec<_>>().join(" ");
     let (pid, exit_ticks, boot_ticks) = (spec.old_pid, spec.exit_timeout_s * 5, spec.boot_timeout_s * 5);
     Ok(format!(
         r#"ev() {{ printf '%s %s %s\n' "$(/bin/date +%s)" "$1" "$2" >> {events}; }}
-running() {{ /bin/ps -Axww -o pid=,command= | /usr/bin/awk -v exe={exe} -v skip="$1" '{{ cmd = $0; sub(/^ *[0-9]+ /, "", cmd); if (index(cmd, exe) == 1 && $1 != skip) {{ print $1; exit }} }}'; }}
+{running}
 cancelled() {{ /usr/bin/grep -Eq '^[0-9]+ (failed|cancelled) ' {events}; }}
 ev helper_started "pid $$"
 i=0
@@ -1650,6 +1662,28 @@ mod tests {
         assert!(app.try_wait().unwrap().is_none(), "안 꺼지는 앱을 죽이지 않았다");
         app.kill().unwrap();
         let _ = app.wait();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn helper_relaunches_past_the_process_that_keeps_the_shells() {
+        let dir = tmp("helper-holder");
+        let exe = fake_app(&dir);
+        let held = format!("exec -a \"$0 {HOLDER_ARG} /tmp/pty-holder.sock\" /bin/sleep 30");
+        let mut holder = std::process::Command::new("/bin/bash").args(["-c", &held, &exe]).spawn().unwrap();
+        let j = Job { old_pid: 999_999, ..job("m") };
+        create_job(&dir, &j).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        spawn_helper(&spec(&dir, &exe, 999_999, fake_launch(&exe), 2)).unwrap();
+        assert_eq!(wait_state(&dir, &j.job_id, JobState::Launched, 8), JobState::Launched);
+        let note = job_status(&dir, &j.job_id).unwrap().events.last().unwrap().note.clone();
+        let new_pid: u32 = note.trim_start_matches("pid ").parse().unwrap();
+        assert_ne!(new_pid, holder.id());
+        assert!(holder.try_wait().unwrap().is_none());
+        let _ = std::process::Command::new("/bin/kill").arg(new_pid.to_string()).status();
+        holder.kill().unwrap();
+        let _ = holder.wait();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -174,11 +174,8 @@ impl App {
     }
 
     fn update_on_its_own(&mut self, stage: Option<&Stage>) {
-        if let Some(Stage::Found { version, .. }) = stage {
-            if self.update_card.fetched_on_its_own.as_deref() != Some(version.as_str()) {
-                self.update_card.fetched_on_its_own = Some(version.clone());
-                self.update_card_act(Action::Download);
-            }
+        if crate::update_card::OwnFetch::due(&mut self.update_card.fetched_on_its_own, stage) {
+            self.update_card_act(Action::Download);
         }
     }
 

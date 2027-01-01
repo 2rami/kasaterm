@@ -977,14 +977,14 @@ pub fn swap_script(spec: &SwapSpec) -> Result<String> {
     ensure!(!spec.launch.is_empty(), "launch command is empty");
     let events = sq(&events_path(&spec.dir, &spec.job_id).display().to_string());
     let inst = &spec.installed;
-    let exe = sq(&inst.join("Contents/MacOS/kasaterm").display().to_string());
+    let running = app_restart::sh_running_fn(&inst.join("Contents/MacOS/kasaterm").display().to_string());
     let (inst_q, next, prev, failed) = (sq(&inst.display().to_string()), sq(&staged_path(inst).display().to_string()),
         sq(&previous_path(inst).display().to_string()), sq(&failed_path(inst).display().to_string()));
     let launch = spec.launch.iter().map(|a| sq(a)).collect::<Vec<_>>().join(" ");
     let (pid, exit_ticks, boot_ticks) = (spec.old_pid, spec.exit_timeout_s * 5, spec.boot_timeout_s * 5);
     Ok(format!(
         r#"ev() {{ printf '%s %s %s\n' "$(/bin/date +%s)" "$1" "$2" >> {events}; }}
-running() {{ /bin/ps -Axww -o pid=,command= | /usr/bin/awk -v exe={exe} -v skip="$1" '{{ cmd = $0; sub(/^ *[0-9]+ /, "", cmd); if (index(cmd, exe) == 1 && $1 != skip) {{ print $1; exit }} }}'; }}
+{running}
 booted() {{ /usr/bin/grep -q '^[0-9]* booted ' {events}; }}
 restore() {{ /bin/rm -rf {failed}; /bin/mv {inst_q} {failed} && /bin/mv {prev} {inst_q}; }}
 ev helper_started "pid $$"

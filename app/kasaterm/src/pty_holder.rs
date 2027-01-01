@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 /// 제어 소켓 규약의 버전. 다르면 새 칸은 이 프로세스에 맡기지 않고 앱이 직접 쥔다(넘겨받기로 버전을 맞추지 못할 때).
 const PROTO: u64 = 1;
-const ARG: &str = "--pty-holder";
+const ARG: &str = kasa_socket::app_restart::HOLDER_ARG;
 const TAKE_OVER: &str = "--take-over";
 
 /// 이 실행 파일의 버전. 쥐는 프로세스와 다르면 PTY·VT 고침이 붙은 칸에 들어가지 않으므로 넘겨받기로 갈아탄다.
