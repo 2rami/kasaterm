@@ -1486,8 +1486,8 @@ impl App {
         // re-borrows self while g is held.
 
         crate::turn_probe::frame_mark(0);
-        // Recompute the inline suggestion against the freshly-applied
-        // grid before snapshotting it into the overlay.
+        // 방금 얹은 화면으로 완성 목록과 흐린 글자를 정한 뒤 덧그림을 뜬다.
+        self.sync_shell_menu();
         self.update_suggestion();
         let mut overlay = self.gpu_overlay_snapshot();
         if let Some(placed) = &preedit_cursor {
@@ -4428,6 +4428,13 @@ impl App {
                         overlay.pad_y + (row + 1) as f32 * ch - 2.0,
                         (end - start) as f32 * cw, 2.0, overlay.cursor_color);
                 }
+            }
+            if let Some((_, body)) = body_rects.iter().find(|(id, _)| active_pane.as_deref() == Some(id.as_str())) {
+                let size = (overlay.cell_w * overlay.font_scale, overlay.cell_h * overlay.font_scale);
+                let cell = (overlay.pad_x + f32::from(overlay.cursor_col) * size.0, overlay.pad_y + f32::from(overlay.cursor_row) * size.1);
+                crate::layer::with(g, crate::layer::Layer::Popup, |g| {
+                    crate::shell_complete::paint(g, &mut self.shell_menus, &crate::shell_complete::Anchor { cell, size, body: *body });
+                });
             }
             // 오른쪽 위 알림. 승인 알림은 답할 때까지 서 있고, 나머지는 잠깐 섰다가 흐려진다.
             crate::layer::with(g, crate::layer::Layer::Popup, |g| {

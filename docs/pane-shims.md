@@ -22,5 +22,12 @@ Unix의 새 디렉터리는 소유자만 읽고 쓸 수 있게 만든다. 파일
 덮거나 사용자 앱을 재시작하지 않는다. 이미 열린 셸의 PATH는 저절로 바뀌지 않으므로 새 셸에서 검사한다.
 `claude --version`만으로 신원 복구를 완료 처리하지 않고, 새 학생의 보드에서 session_id·surface_key·캐릭터·방을 확인한다.
 
+## 셸 기록
+
+맥의 `/etc/zshrc` 는 기록 파일을 `${ZDOTDIR:-$HOME}/.zsh_history` 로 정한다. 칸의 `ZDOTDIR` 는 shim 폴더라 2027-01-01 까지 칸에서 친
+명령이 거기에만 쌓였고, `~/.zsh_history` 를 읽는 흐린 글자와 다른 터미널은 그것을 못 봤다. 이제 shim `.zshrc` 가 그 값을 `~/.zsh_history` 로
+되돌리고(사람이 `HISTFILE` 을 따로 정했으면 둔다), 앱이 켤 때 shim 폴더에 쌓인 것을 `~/.zsh_history` 끝에 한 번 이은 뒤 `.zsh_history.moved`
+로 비켜 둔다. 리그(`KASATERM_SETTINGS_FILE`)는 사람 기록을 건드리지 않게 예전 자리에 쓴다.
+
 검증은 `cargo test -p kasaterm --bin kasaterm pane_shims`와 격리 앱의 임시 파일 정리 뒤 새 칸 열기로 한다.
 셸 시작 파일, 사용자 PATH, 신원 도우미가 살아 있고 기존 칸도 이어지는지 확인한다.

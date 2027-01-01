@@ -226,6 +226,7 @@ pub fn spawn_http_server_at(
                     .route("/shell/run", get(kasa_remote::shell::run_handler))
                     .route("/shell/log", get(kasa_remote::shell::log_handler))
                     .route("/term/blocks", get(kasa_git::shell_blocks::term_blocks_get))
+                    .route("/term/suggest", get(kasa_git::shell_history::term_suggest_get))
                     .merge(kasa_students::claude_mod::routes())
                     .merge(claude_hooks::routes(&backend))
                     .route("/browser/resolve-localhost", post(kasa_browser::route::resolve_handler))

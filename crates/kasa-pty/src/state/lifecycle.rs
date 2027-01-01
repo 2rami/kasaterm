@@ -252,7 +252,7 @@ impl Wiring {
         let inline_imgs: Arc<Mutex<InlineImgs>> = Arc::new(Mutex::new(InlineImgs::default()));
         let scheme_reports = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let program_status = Arc::new(Mutex::new(ProgramStatus::default()));
-        let shell_editor = Arc::new(std::sync::atomic::AtomicU8::new(0));
+        let shell_editor = Arc::new(super::shell_editor::ShellEditor::default());
         let reader_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let output_closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let output_beats: Arc<Mutex<VecDeque<Instant>>> = Arc::new(Mutex::new(VecDeque::new()));

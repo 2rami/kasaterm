@@ -92,7 +92,7 @@ impl Config {
 }
 
 /// 리그는 제 설정 파일 옆에 상태를 둔다 — 본판의 기록·잠금을 보지 않는다.
-pub(crate) fn settings_path() -> Option<PathBuf> {
+pub fn settings_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("KASATERM_SETTINGS_FILE").filter(|v| !v.is_empty()) {
         return Some(path.into());
     }

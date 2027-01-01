@@ -197,6 +197,11 @@ void main() {
           return http.Response(jsonEncode({'ok': true, 'path': path, 'entries': entries}), 200,
               headers: {'content-type': 'application/json; charset=utf-8'});
         }
+        if (req.url.path.endsWith('term/suggest')) {
+          final text = req.url.queryParameters['text']!;
+          return http.Response(jsonEncode({'ok': true, 'commands': ['git push here', 'git pull'].where((c) => c.startsWith(text)).toList()}), 200,
+              headers: {'content-type': 'application/json; charset=utf-8'});
+        }
         return http.Response(jsonEncode(answer), 200, headers: {'content-type': 'application/json; charset=utf-8'});
       }),
     );
@@ -238,6 +243,10 @@ void main() {
     expect(input.text, 'cd Desktop/');
     expect(asked.last, '/w/Desktop git=null');
     expect(chips(), ['kasaterm/']);
+    input.text = 'git p';
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(chips(), ['git push here', 'git pull'], reason: '이 칸에서 안 쳤어도 원본 기록에서 고른 차례대로');
     await tester.pumpWidget(const SizedBox());
   });
 

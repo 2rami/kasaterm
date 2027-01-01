@@ -183,6 +183,7 @@ kasaterm-cli tell --raw "%N" "claude --resume <sid> --model '<model>' --effort '
   일반 검증 실행은 저장본을 읽지 않으며, 이 옵션도 에이전트 대화가 들어 있는 저장본은 받지 않는다.
 
 - `python3 app/kasaterm/src/shell_edit/tests/zle.py`는 실제 zsh PTY로 줄 이동·선택 삭제·붙여넣기·클립보드·되돌리기와 낡은 좌표 보호를 확인한다. 사용자 rc·기록 파일을 사용하지 않는다.
+- `python3 app/kasaterm/src/shell_edit/tests/complete.py`는 실제 zsh 로 Tab 완성 목록을 주고받고, `complete_native.py`는 실제 창에서 AppKit 키로 목록을 고르며 장면을 찍는다. 흐린 글자의 기록은 리그 폴더의 `shell-runs.tsv`에 미리 적어 둔다.
 - macOS의 `python3 app/kasaterm/src/shell_edit/tests/native.py`는 AppKit 키·마우스로 같은 조작을 검증한다. `--user-prompt`는 실제 프롬프트 설정도 확인한다. 입력 내용과 클립보드·세션·소켓·캡처는 실행별 임시 폴더에 둔다.
 - `python3 app/kasaterm/src/preview_frame/tests/native.py`는 그림(경로 ⌘클릭)·영상(카드 크게 보기)을 열고 초기 크기·제목줄 이동·모서리 조절·닫기(그림은 닫기 단추, 영상은 바깥 누름)를 검사한다. 그림은 어느 배율(1~2.5)에서도 85% 맞춤으로 열리게 2560px 픽스처를 쓴다 — 작은 그림은 제 픽셀 크기 창이라 배율마다 크기가 달라진다. 카드는 `KASATERM_TEST_CARDS_SHOWN=1` 로 펼쳐 둔다. `KASATERM_TEST_PREVIEW_FRAME_REPORT`는 격리 실행에서만 현재 미리보기의 위치·크기·재생 세대를 기록한다.
 - `python3 app/kasaterm/src/sidebar_map/tests/native.py`는 번들 그림을 별도 폴더에 복사하고 방 높이·숨김 리그를 돌린다. 작은 프사 캐시가 다시 확대되지 않는지와 제목 영역은 실제 캡처도 확인한다.

@@ -213,7 +213,17 @@ pub(crate) fn install_pane_shims(lite: bool) {
     // shim_dir 을 안 받는다.
     remove_rename_command();
     }
-    install_shell_rc(&shim_dir);
+    let runs = socket::settings_file_path().map(|settings| kasa_git::shell_history::runs_path(&settings));
+    if let Some(Err(e)) = runs.as_deref().map(kasa_git::shell_history::prepare) {
+        eprintln!("[shim] shell runs file failed: {e}");
+    }
+    // 맥의 /etc/zshrc 는 기록 파일을 `$ZDOTDIR/.zsh_history` 로 정한다. ZDOTDIR 가 이 폴더라 칸에서 친 명령이 여기에만 쌓여
+    // ↑ 도 추천도 다른 터미널의 기록을 못 보고 저쪽도 이쪽을 못 봤다. 리그는 사람 기록을 건드리지 않게 그대로 둔다.
+    let share_history = std::env::var_os("KASATERM_SETTINGS_FILE").is_none();
+    if let Some(Err(e)) = kasa_socket::home_dir().filter(|_| share_history).map(|home| adopt_pane_history(&shim_dir, &home)) {
+        eprintln!("[shim] pane history move failed: {e}");
+    }
+    install_shell_rc(&shim_dir, runs.as_deref(), share_history);
     std::env::set_var("KASATERM_TMUX_SHIM_DIR", &shim_dir);
     eprintln!("[shim] pane shim dir={shim_dir:?}");
 }
@@ -229,7 +239,29 @@ fn pane_shim_dir(settings: &std::path::Path, lite: bool, tag: &str) -> Option<st
     )))
 }
 
-fn install_shell_rc(shim_dir: &std::path::Path) {
+/// 칸의 셸이 이 폴더에 따로 쌓아 온 기록을 사람의 기록 파일 끝에 잇는다. 옛 셸이 끝나며 다시 쓰면 다음에 켤 때 또 잇는다.
+fn adopt_pane_history(shim_dir: &std::path::Path, home: &std::path::Path) -> std::io::Result<()> {
+    let own = shim_dir.join(".zsh_history");
+    let mut lines = match std::fs::read(&own) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        read => read?,
+    };
+    if lines.is_empty() {
+        return Ok(());
+    }
+    if !lines.ends_with(b"\n") {
+        lines.push(b'\n');
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.append(true).create(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut open, 0o600);
+    std::io::Write::write_all(&mut open.open(home.join(".zsh_history"))?, &lines)?;
+    std::fs::rename(&own, shim_dir.join(".zsh_history.moved"))
+}
+
+/// `runs` 는 끝난 명령을 적을 파일, `share_history` 면 칸의 기록을 사람의 `~/.zsh_history` 에 쌓는다.
+fn install_shell_rc(shim_dir: &std::path::Path, runs: Option<&std::path::Path>, share_history: bool) {
     // Force our shim dir to the FRONT of PATH even after the user's rc
     // files run. A login+interactive zsh sources brew's zprofile, which
     // prepends /opt/homebrew/bin (the real tmux) ahead of the PATH we
@@ -245,6 +277,8 @@ fn install_shell_rc(shim_dir: &std::path::Path) {
         }
     };
     write_rc("shell-edit.zsh", include_str!("shell_edit/zsh.zsh").to_string());
+    write_rc("shell-complete.zsh", include_str!("shell_edit/complete.zsh").to_string());
+    write_rc("shell-runs.zsh", include_str!("shell_edit/runs.zsh").to_string());
     write_rc(
         ".zshenv",
         "[ -f \"${HOME}/.zshenv\" ] && source \"${HOME}/.zshenv\"\n".to_string(),
@@ -275,7 +309,7 @@ fn install_shell_rc(shim_dir: &std::path::Path) {
     write_rc(
         ".zshrc",
         format!(
-            "[ -f \"${{HOME}}/.zshrc\" ] && source \"${{HOME}}/.zshrc\"\n\
+            "{1}[ -f \"${{HOME}}/.zshrc\" ] && source \"${{HOME}}/.zshrc\"\n\
              export PATH=\"{0}:${{PATH}}\"\n\
              _kasaterm_osc133(){{ local __ec=$?; \
              [[ -n $_kasaterm_ran ]] && {{ printf $'\\e]133;D;%d\\a' \"$__ec\"; _kasaterm_ran=; }}; \
@@ -294,8 +328,13 @@ fn install_shell_rc(shim_dir: &std::path::Path) {
              (( $+functions[compdef] )) || {{ autoload -Uz compinit 2>/dev/null && \
              compinit -C -d \"{0}/.zcompdump\" 2>/dev/null; }}\n\
              (( $+functions[compdef] )) && compdef _kasaterm_to_complete to 2>/dev/null\n\
-             source \"{0}/shell-edit.zsh\"\n",
-            shim_dir.display()
+             source \"{0}/shell-edit.zsh\"\n\
+             source \"{0}/shell-complete.zsh\"\n\
+             _kasaterm_runs_file=\"{2}\"\n\
+             source \"{0}/shell-runs.zsh\"\n",
+            shim_dir.display(),
+            if share_history { "[[ \"$HISTFILE\" == \"${ZDOTDIR}/.zsh_history\" ]] && HISTFILE=\"${HOME}/.zsh_history\"\n" } else { "" },
+            runs.unwrap_or(std::path::Path::new("")).display(),
         ),
     );
     write_rc(
@@ -887,7 +926,7 @@ mod tests {
         for dir in [&temporary, &bin, &shim] { std::fs::create_dir_all(dir).unwrap(); }
         std::fs::write(home.join(".zshenv"), "export PATH=\"$HOME/.local/bin:$PATH\"\n").unwrap();
         write_shim(&bin.join("claude"), "#!/bin/sh\nprintf RECOVERED\n").unwrap();
-        install_shell_rc(&shim);
+        install_shell_rc(&shim, None, true);
         install_agent_identity_helper(&shim);
         std::fs::remove_dir_all(&temporary).unwrap();
         let run = std::process::Command::new("/bin/zsh")
@@ -901,6 +940,37 @@ mod tests {
             .output().unwrap();
         assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(String::from_utf8_lossy(&run.stdout), "RECOVEREDHELPERS_OK");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pane_shells_share_the_persons_history_and_note_where_each_command_ran() {
+        let root = std::env::temp_dir().join(format!("kt-shell-runs-{}", uuid::Uuid::new_v4()));
+        let (home, shim) = (root.join("home"), root.join("shim"));
+        for dir in [&home, &shim] { std::fs::create_dir_all(dir).unwrap(); }
+        let runs = root.join("shell-runs.tsv");
+        kasa_git::shell_history::prepare(&runs).unwrap();
+        std::fs::write(home.join(".zsh_history"), "from another terminal\n").unwrap();
+        std::fs::write(shim.join(".zsh_history"), "from a pane").unwrap();
+        adopt_pane_history(&shim, &home).unwrap();
+        adopt_pane_history(&shim, &home).unwrap();
+        assert_eq!(std::fs::read_to_string(home.join(".zsh_history")).unwrap(), "from another terminal\nfrom a pane\n");
+        install_shell_rc(&shim, Some(&runs), true);
+        let mut shell = std::process::Command::new("/bin/zsh").arg("-i")
+            .env_clear().env("HOME", &home).env("ZDOTDIR", &shim).env("PATH", "/usr/bin:/bin").env("TERM", "dumb")
+            .current_dir(&home).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn().unwrap();
+        std::io::Write::write_all(shell.stdin.as_mut().unwrap(), b"cd /tmp\nfalse one\n secret\nno-such-cmd\nexit\n").unwrap();
+        shell.wait().unwrap();
+        let noted = std::fs::read_to_string(&runs).unwrap();
+        let noted: Vec<Vec<&str>> = noted.lines().map(|line| line.split('\t').collect()).collect();
+        let home_dir = home.canonicalize().unwrap();
+        assert_eq!(noted.iter().map(|run| (run[0], run[3])).collect::<Vec<_>>(), [("0", "cd /tmp"), ("1", "false one"), ("127", "no-such-cmd")]);
+        assert_eq!(std::path::Path::new(noted[0][2]).canonicalize().unwrap(), home_dir, "옮기기 전 폴더에서 쳤다");
+        assert!(noted[1][2].ends_with("/tmp"));
+        assert!(std::fs::read_to_string(home.join(".zsh_history")).unwrap().contains("false one"));
+        assert!(!shim.join(".zsh_history").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

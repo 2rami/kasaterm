@@ -3181,6 +3181,7 @@ impl App {
             if let Some(id) = self.target_surface() {
                 self.ime_retarget(crate::ImeFocus::Pane(id));
             }
+            if self.shell_menu_key(event) { return; }
             if self.shell_edit_key(event) { return; }
         }
         // Typing snaps the active pane back to live tail. Other panes'

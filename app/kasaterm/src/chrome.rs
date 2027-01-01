@@ -2585,72 +2585,34 @@ impl App {
             self.input_buf.pop();
         }
     }
-    /// Recompute the inline suggestion against the live grid. Called once
-    /// per frame from the render path (so the grid reflects the latest
-    /// shell echo). Only runs at a shell prompt (active pane, not
-    /// alt-screen).
-    ///
-    /// Two ways to find the editable command line:
-    ///   1. **OSC 133 mark** (primary) — the shell's precmd hook emits a
-    ///      `B` mark at prompt end; pty-backend tags the cursor there. We
-    ///      read the grid from that column to the cursor, which is the
-    ///      ground truth: it survives Tab-completion, paste, RPROMPT and
-    ///      wide (CJK) chars that the typed-buffer heuristic can't see.
-    ///   2. **typed buffer** (fallback) — when there's no usable mark yet
-    ///      (tmux backend, pre-first-prompt, or a scrolled-away mark), we
-    ///      trust `input_buf` but only if it's still the tail of the
-    ///      cursor row, which auto-suppresses on edits we can't track.
+    /// 입력줄 뒤의 흐린 글자를 이번 프레임의 화면으로 다시 정한다. 줄은 셸이 알린 입력 시작(OSC 133 `B`)부터 커서까지 —
+    /// 탭 완성·붙여넣기·한글이 그대로 든다. 표지가 없는 셸은 친 글이 커서 앞에 그대로 보일 때만 그 글을 쓴다.
     pub(crate) fn update_suggestion(&mut self) {
-        if !self.autosuggest.enabled() || !self.preedit.is_empty() || self.shell_editor_has_selection() {
-            self.current_suggestion = None;
+        self.current_suggestion = None;
+        if !self.autosuggest.enabled() || !self.preedit.is_empty() || self.shell_menu_open() || self.shell_editor_has_selection() {
             return;
         }
-        let line: Option<String> = {
-            let ws = self.ws.lock().unwrap();
-            match ws.active().and_then(|p| p.term()) {
-                Some(t) if !t.alt_screen => {
-                    let crow = t.cursor_row as usize;
-                    let ccol = t.cursor_col as usize;
-                    let row_cells = t.cells.get(crow);
-                    let cell_str = |r: &[GridCell], from: usize, to: usize| -> String {
-                        r.iter()
-                            .take(to)
-                            .skip(from)
-                            .map(|c| if c.ch == '\0' { ' ' } else { c.ch })
-                            .collect()
-                    };
-                    // Primary: OSC 133 mark still on the cursor's row.
-                    let from_mark = match t.prompt_end {
-                        Some((pr, pc)) if pr as usize == crow && (pc as usize) <= ccol => {
-                            row_cells.map(|r| cell_str(r, pc as usize, ccol))
-                        }
-                        _ => None,
-                    };
-                    if from_mark.is_some() {
-                        from_mark
-                    } else if !self.input_buf.is_empty() {
-                        let synced = row_cells
-                            .map(|r| cell_str(r, 0, ccol).ends_with(&self.input_buf))
-                            .unwrap_or(false);
-                        synced.then(|| self.input_buf.clone())
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            }
-        };
-        let Some(line) = line else {
-            self.current_suggestion = None;
-            return;
-        };
-        // Nothing to complete from an empty / whitespace-only line.
-        if line.trim().is_empty() {
-            self.current_suggestion = None;
-            return;
+        let Some(surface) = self.target_surface() else { return };
+        let Some(line) = self.suggestible_line(&surface).filter(|line| !line.trim().is_empty()) else { return };
+        let mut here = self.pty.get(&surface).map(|pty| kasa_git::shell_history::here(pty)).unwrap_or_default();
+        if self.pty.get(&surface).is_none_or(|pty| pty.is_external()) {
+            here.dir = None;
         }
-        self.autosuggest.maybe_refresh();
-        self.current_suggestion = self.autosuggest.suggest(&line);
+        self.current_suggestion = self.autosuggest.rest(&line, here);
+    }
+
+    fn suggestible_line(&self, surface: &str) -> Option<String> {
+        let marked = self.pty.get(surface).is_some_and(|pty| pty.blocks_rev() > 0);
+        let typed = if marked { self.shell_prompt_grid(surface) } else { None };
+        let ws = self.ws.lock().ok()?;
+        let term = ws.active()?.term().filter(|term| !term.alt_screen)?;
+        let (row, col) = (term.cells.get(term.cursor_row as usize)?, term.cursor_col as usize);
+        // 커서 뒤에 글이 있으면 줄 가운데를 고치는 중이다. 두 칸 넘게 떨어진 글은 오른쪽 프롬프트다.
+        if row.iter().skip(col).take(2).any(|cell| !matches!(cell.ch, ' ' | '\0')) { return None; }
+        if marked { return typed; }
+        let mut shown = String::new();
+        append_cells_text(row.iter().take(col), &mut shown);
+        (!self.input_buf.is_empty() && shown.ends_with(&self.input_buf)).then(|| self.input_buf.clone())
     }
     /// Copy a detected code block's text to the clipboard and say so. Reuses
     /// arboard like `copy_selection`. Best-effort: a clipboard failure just logs.

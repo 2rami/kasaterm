@@ -201,7 +201,7 @@ pub(super) fn spawn_reader_thread(
     responder: PtyEventForwarder,
     scheme_reports: Arc<std::sync::atomic::AtomicBool>,
     program_status: Arc<Mutex<super::ProgramStatus>>,
-    shell_editor: Arc<std::sync::atomic::AtomicU8>,
+    shell_editor: Arc<super::shell_editor::ShellEditor>,
     output_beats: Arc<Mutex<VecDeque<Instant>>>,
     parsed_generation: Option<Arc<std::sync::atomic::AtomicU64>>,
     resume: Option<Arc<super::resume::Inbox>>,

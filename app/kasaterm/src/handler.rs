@@ -288,7 +288,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         if matches!(&event, UserEvent::Redraw) {
-            if crate::inline_media::cache::changed() || self.image_preview.pending_result() || self.media_preview.tick(&self.proxy) || self.media_preview.active() || self.screen_views_have_new_frame() { self.chrome_dirty = true; }
+            if crate::inline_media::cache::changed() || self.image_preview.pending_result() || self.media_preview.tick(&self.proxy) || self.media_preview.active() || self.screen_views_have_new_frame() || self.autosuggest.answered() { self.chrome_dirty = true; }
             crate::turn_probe::lag_received();
             self.drain_drag_transfers();
             self.settle_codex_link();
@@ -3358,6 +3358,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if self.palette_hover(self.cursor_px) {
                     return;
                 }
+                self.shell_menu_hover(self.cursor_px);
                 let changed = self.gpu.as_mut()
                     .is_some_and(|g| g.icon_tooltips.pointer_changed(self.cursor_px, Instant::now()));
                 if changed {
@@ -3737,7 +3738,7 @@ impl ApplicationHandler<UserEvent> for App {
                     MouseScrollDelta::LineDelta(_, y) => y * 38.0,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32,
                 };
-                if self.palette_wheel(dy) {
+                if self.palette_wheel(dy) || self.shell_menu_wheel(dy) {
                     return;
                 }
                 if !self.main_pointer_modal() && !self.popup_open() && self.sidebar_swipe(&delta, phase) {
@@ -4865,7 +4866,7 @@ impl ApplicationHandler<UserEvent> for App {
                     // 나간 클릭이 blur 를 건너뛰어 보이지 않는 편집이 키보드를
                     // 계속 삼킨다(리뷰 지적). pill 자기 클릭은 pane_action_hits
                     // 매칭이 편집 유지로 처리한다.
-                    if self.palette_press((cx, cy)) {
+                    if self.palette_press((cx, cy)) || self.shell_menu_press((cx, cy)) {
                         return;
                     }
                     if self.share_mark_press((cx, cy)) {

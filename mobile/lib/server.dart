@@ -1714,6 +1714,23 @@ class Server {
     return body.cast<String, Object?>();
   }
 
+  /// [text] 로 시작하는 지난 명령 — 그 셸의 지금 폴더에서 쳤던 것이 먼저(데스크톱 흐린 글자와 같은 차례).
+  /// 모르는 옛 데스크톱이면 404 [ServerException] 이다.
+  Future<List<String>> shellSuggest(String pane, String text, {String? machine}) async {
+    final body = await _getJson(
+      'term/suggest',
+      query: {'pane': pane, 'text': text},
+      machine: machine,
+      timeout: const Duration(seconds: 5),
+    );
+    final commands = body is Map ? body['commands'] : null;
+    return [
+      if (commands is List)
+        for (final c in commands)
+          if (c is String) c,
+    ];
+  }
+
   /// 원본 기기 폴더 한 층과 줄마다 git 표시 — 빈 셸 명령 보기의 트리(`/term/tree?git=1`).
   /// 이름 후보만 볼 때는 [git] 을 끈다 — 원본이 git 을 돌지 않아 빠르다.
   Future<List<TreeEntry>> shellTree(String path, {String? machine, bool git = true}) async {

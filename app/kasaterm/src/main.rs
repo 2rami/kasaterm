@@ -47,6 +47,7 @@ mod input;
 mod icon_tooltip;
 mod shortcuts;
 mod input_trace;
+mod shell_complete;
 mod shell_edit;
 mod process_usage;
 mod image_preview;
@@ -6257,8 +6258,10 @@ struct App {
     join_cut: Option<String>,
     /// 「폰에서 보는 중」 표시가 선 자리.
     share_marks: Vec<(f32, f32, f32, f32)>,
-    /// History store for inline autosuggestion. See autosuggest.rs.
-    autosuggest: autosuggest::History,
+    /// 입력줄 뒤 흐린 글자(autosuggest.rs).
+    autosuggest: autosuggest::Suggester,
+    /// 셸 Tab 완성 목록(shell_complete.rs).
+    shell_menus: shell_complete::ShellMenus,
     /// What the user has typed at the current shell prompt since the last
     /// Enter / line-reset. The source of truth for the suggestion prefix;
     /// validated each frame against the grid (see `update_suggestion`) so
@@ -6347,6 +6350,7 @@ struct App {
 
 impl App {
     fn new(proxy: EventLoopProxy<UserEvent>, viewer_only: bool, lite: bool, general: app_general::State) -> Self {
+        let autosuggest = autosuggest::Suggester::new(proxy.clone());
         let pane_settings = socket::read_settings();
         pane_options::Header::from_id(pane_settings["pane_header"].as_str().unwrap_or(""))
             .unwrap_or(pane_options::Header::Handle).set();
@@ -6729,7 +6733,8 @@ impl App {
             #[cfg(target_os = "macos")]
             sparkle_updater: None,
             update_card: Default::default(),
-            autosuggest: autosuggest::History::new(),
+            autosuggest,
+            shell_menus: shell_complete::ShellMenus::default(),
             input_buf: String::new(),
             current_suggestion: None,
             nl: nl_command::NlState::default(),

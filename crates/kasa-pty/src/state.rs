@@ -82,6 +82,7 @@ pub use registry::{
     keep_session, kept_sessions, live_sessions, lookup_session, register_session, release_session,
 };
 pub use find::{FIND_MAX, FindHit};
+pub use shell_editor::{ShellCandidate, ShellCompletion};
 pub use screen::{PromptAnchor, ViewerRevision, ViewerSnapshot};
 pub use vt::set_host_colors;
 pub use program_status::{BlockedKind, ProgramReport, ProgramState};
@@ -252,7 +253,7 @@ pub struct PtySession {
     /// 순서가 맞아야 한다), 상태 판정이 아무 스레드에서나 요약을 읽는다.
     program_status: Arc<Mutex<ProgramStatus>>,
     // Enhanced editing keys are valid only while the shell's ZLE widgets own input.
-    shell_editor: Arc<std::sync::atomic::AtomicU8>,
+    shell_editor: Arc<shell_editor::ShellEditor>,
     /// reader 스레드 정지 신호 — 핸드오프(fd 를 다른 프로세스로 넘기기) 직전에
     /// 세운다. 안 세우고 넘기면 커널이 다음 출력 청크를 **이쪽** read 에 줘 버려,
     /// 넘긴 뒤의 화면이 두 소비자에게 갈라진다.

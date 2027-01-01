@@ -100,6 +100,11 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
   final _lists = <String, ({DateTime at, List<TreeEntry> entries})>{};
   final _listing = <String>{};
   Timer? _listWait;
+
+  /// 원본의 기록에서 고른, 친 글에 이어질 명령.
+  List<String> _past = const [];
+  Timer? _askWait;
+  bool _askOff = false;
   String? _home;
   bool _homeAsked = false;
 
@@ -126,6 +131,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
   @override
   void dispose() {
     _timer?.cancel();
+    _askWait?.cancel();
     _listWait?.cancel();
     widget.input?.removeListener(_onInput);
     _cwd.dispose();
@@ -256,6 +262,10 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
   /// 친 글이 바뀔 때 — 끝 낱말 자리의 폴더 목록이 없거나 묵었으면 잠깐 쉬었다 받는다(글자마다 묻지 않게).
   void _onInput() {
     final text = widget.input?.text ?? '';
+    _askWait?.cancel();
+    if (!_askOff && text.trim().isNotEmpty) {
+      _askWait = Timer(const Duration(milliseconds: 120), () => unawaited(_askHistory(text)));
+    }
     if (!_homeAsked && text.startsWith('~/', lastWordStart(text))) {
       _homeAsked = true;
       unawaited(_askHome());
@@ -266,6 +276,17 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
     if (have != null && DateTime.now().difference(have.at) < _listFresh) return;
     _listWait?.cancel();
     _listWait = Timer(const Duration(milliseconds: 120), () => unawaited(_listDir(target.dir)));
+  }
+
+  /// 원본의 기록 전체에서 이어질 명령 — 이 칸에서 친 것만 아는 묶음보다 넓다.
+  Future<void> _askHistory(String text) async {
+    try {
+      final found = await widget.server.shellSuggest(widget.pane.id, text, machine: widget.pane.machine);
+      if (mounted && widget.input?.text == text) setState(() => _past = found);
+    } on ServerException catch (e) {
+      // 모르는 옛 데스크톱이면 그만 묻고, 이 칸에서 친 명령만으로 잇는다.
+      _askOff = e.status == 404;
+    }
   }
 
   Future<void> _askHome() async {
@@ -296,7 +317,7 @@ class _ShellBlocksViewState extends State<ShellBlocksView> {
     final target = _targetFor(text);
     return shellCompletions(
       text,
-      history: [for (final b in _feed.blocks.reversed) b.cmd.trim()],
+      history: [..._past, for (final b in _feed.blocks.reversed) b.cmd.trim()],
       target: target,
       entries: target == null ? const [] : _lists[target.dir]?.entries ?? const [],
     );
