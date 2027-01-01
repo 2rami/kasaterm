@@ -43,6 +43,7 @@ members = [
     "spikes/p3-poc",
     "spikes/screen-stream",
 ]
+exclude = ["third_party/noq-proto"]
 default-members = [
     "app/kasaterm",
     "app/kasaterm-screen",
@@ -197,3 +198,8 @@ winit = "0.30"
 tower = "0.5"
 tokio-stream = "0.1"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+
+# 첫 경로가 닫힌 뒤 늦게 온 HANDSHAKE_DONE 에 앱이 내려가는 것을 막는다. 걷어낼 때는
+# third_party/noq-proto/PATCH.md 를 본다.
+[patch.crates-io]
+noq-proto = { path = "third_party/noq-proto" }
