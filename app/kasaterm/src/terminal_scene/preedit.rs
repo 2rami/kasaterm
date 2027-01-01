@@ -1,3 +1,4 @@
+use crate::echo_predict::Ahead;
 use crate::{screenread, GridCell};
 use kasa_bridge::screen::Color;
 use unicode_width::UnicodeWidthChar;
@@ -10,15 +11,16 @@ pub(crate) struct Placement {
 
 // The PTY has not received these glyphs yet. Only the disposable display grid
 // may make room for them; writing spaces to the PTY would change the draft.
-// `ahead` was sent but not echoed: it already looks like committed text.
+// `ahead` was sent but not echoed: it already looks like committed text, and
+// glyphs it erased are gone from the line in front of the caret.
 pub(super) fn insert(
     rows: &mut Vec<Vec<GridCell>>,
     cursor: (usize, usize),
-    ahead: &str,
+    ahead: &Ahead,
     composing: &str,
     accent: [u8; 4],
 ) -> Option<Placement> {
-    if ahead.is_empty() && composing.is_empty() {
+    if *ahead == Ahead::default() && composing.is_empty() {
         return None;
     }
     let prompt = screenread::prompt_box(rows)?;
@@ -36,7 +38,8 @@ pub(super) fn insert(
         matches!(rows[r][col].ch, '❯' | '›').then_some((r, col))
     })?;
     let left = marker.1 + 2;
-    if c < left || c >= cols || cols < left + 2 {
+    let keep = c.checked_sub(ahead.back as usize)?;
+    if keep < left || c >= cols || cols < left + 2 {
         return None;
     }
     let top = match prompt {
@@ -47,11 +50,11 @@ pub(super) fn insert(
         bg: row[c].bg.clone(),
         ..GridCell::blank()
     };
-    let mut line = row[..c].to_vec();
-    let mut origins: Vec<_> = (0..c).map(|col| Some((r, col))).collect();
+    let mut line = row[..keep].to_vec();
+    let mut origins: Vec<_> = (0..keep).map(|col| Some((r, col))).collect();
     let start = line.len();
     let mut composing_from = start;
-    for (ch, sent) in ahead.chars().map(|ch| (ch, true)).chain(composing.chars().map(|ch| (ch, false))) {
+    for (ch, sent) in ahead.text.chars().map(|ch| (ch, true)).chain(composing.chars().map(|ch| (ch, false))) {
         let width = ch.width()?.clamp(1, 2);
         let cell = if sent {
             composing_from += width;
@@ -167,6 +170,10 @@ pub(super) fn insert(
 mod tests {
     use super::*;
 
+    fn sent(text: &str) -> Ahead {
+        Ahead { back: 0, text: text.into() }
+    }
+
     fn row(text: &str, cols: usize) -> Vec<GridCell> {
         let mut out = Vec::new();
         for ch in text.chars() {
@@ -225,7 +232,7 @@ mod tests {
         for codex in [false, true] {
             for preedit in ["ㄷ", "도", "되", "돼", "되ㄱ"] {
                 let mut rows = fixture(codex, "앞뒤문장 ABC", 32);
-                let placed = insert(&mut rows, (3, 4), "", preedit, [1, 2, 3, 255]).unwrap();
+                let placed = insert(&mut rows, (3, 4), &sent(""), preedit, [1, 2, 3, 255]).unwrap();
                 assert_eq!(placed.cursor, (3, 4));
                 assert_eq!(
                     placed.spans,
@@ -244,17 +251,32 @@ mod tests {
     #[test]
     fn sent_text_looks_committed_and_the_caret_or_composition_stands_after_it() {
         let mut rows = fixture(false, "앞", 32);
-        let placed = insert(&mut rows, (3, 4), "서 ", "", [1, 2, 3, 255]).unwrap();
+        let placed = insert(&mut rows, (3, 4), &sent("서 "), "", [1, 2, 3, 255]).unwrap();
         assert!(text(&rows).contains("❯ 앞서"));
         assert!(!rows[3][4].underline);
         assert_eq!((placed.cursor, placed.spans.len()), ((3, 7), 0));
         let mut rows = fixture(false, "앞", 32);
-        let placed = insert(&mut rows, (3, 4), "서 ", "ㄷ", [1, 2, 3, 255]).unwrap();
+        let placed = insert(&mut rows, (3, 4), &sent("서 "), "ㄷ", [1, 2, 3, 255]).unwrap();
         assert!(text(&rows).contains("❯ 앞서 ㄷ"));
         assert_eq!((placed.cursor, placed.spans), ((3, 7), vec![(3, 7, 9)]));
         let mut rows = fixture(false, "앞뒤", 32);
-        assert_eq!(insert(&mut rows, (3, 4), "서", "", [1, 2, 3, 255]).unwrap().cursor, (3, 6));
+        assert_eq!(insert(&mut rows, (3, 4), &sent("서"), "", [1, 2, 3, 255]).unwrap().cursor, (3, 6));
         assert!(text(&rows).contains("❯ 앞서뒤"));
+    }
+
+    #[test]
+    fn erased_glyphs_leave_the_line_before_their_echo() {
+        let erased = |back, text: &str| Ahead { back, text: text.into() };
+        let mut rows = fixture(false, "앞서뒤", 32);
+        let placed = insert(&mut rows, (3, 6), &erased(2, ""), "", [1, 2, 3, 255]).unwrap();
+        assert!(text(&rows).contains("❯ 앞뒤"));
+        assert_eq!((placed.cursor, placed.spans.len()), ((3, 4), 0));
+        let mut rows = fixture(false, "앞서", 32);
+        let placed = insert(&mut rows, (3, 6), &erased(2, "으 "), "ㄷ", [1, 2, 3, 255]).unwrap();
+        assert!(text(&rows).contains("❯ 앞으 ㄷ"));
+        assert_eq!((placed.cursor, placed.spans), ((3, 7), vec![(3, 7, 9)]));
+        let mut rows = fixture(false, "앞", 32);
+        assert!(insert(&mut rows, (3, 4), &erased(3, ""), "", [1, 2, 3, 255]).is_none(), "the prompt itself stays");
     }
 
     #[test]
@@ -263,7 +285,7 @@ mod tests {
             let mut rows = fixture(codex, "가나다라마바사아자", 20);
             let footer = rows[5].clone();
             let top = rows[2].clone();
-            assert!(insert(&mut rows, (3, 18), "", "되", [1, 2, 3, 255]).is_some());
+            assert!(insert(&mut rows, (3, 18), &sent(""), "되", [1, 2, 3, 255]).is_some());
             assert_eq!(rows.len(), 6);
             assert_eq!(rows[5], footer);
             assert!(text(&rows).contains("가나다라마바사아되\n  자"));
@@ -286,7 +308,7 @@ mod tests {
         let mut rows = fixture(false, "첫줄", 20);
         rows.insert(4, row("  abcDEF", 20));
         assert_eq!(
-            insert(&mut rows, (4, 5), "", "되", [1, 2, 3, 255])
+            insert(&mut rows, (4, 5), &sent(""), "되", [1, 2, 3, 255])
                 .unwrap()
                 .cursor,
             (4, 5)
@@ -298,12 +320,12 @@ mod tests {
     fn cancellation_is_a_fresh_projection_not_a_terminal_edit() {
         let source = fixture(false, "앞뒤", 20);
         let mut view = source.clone();
-        insert(&mut view, (3, 4), "", "되", [1, 2, 3, 255]);
+        insert(&mut view, (3, 4), &sent(""), "되", [1, 2, 3, 255]);
         assert_ne!(view, source);
         let mut next = source.clone();
-        assert!(insert(&mut next, (3, 4), "", "", [1, 2, 3, 255]).is_none());
+        assert!(insert(&mut next, (3, 4), &sent(""), "", [1, 2, 3, 255]).is_none());
         assert_eq!(next, source);
-        assert!(insert(&mut next, (0, 2), "", "되", [1, 2, 3, 255]).is_none());
+        assert!(insert(&mut next, (0, 2), &sent(""), "되", [1, 2, 3, 255]).is_none());
         assert_eq!(next, source);
     }
 
@@ -311,7 +333,7 @@ mod tests {
     fn inserted_spans_wrap_and_source_cells_keep_their_mapping() {
         let mut rows = fixture(false, "abcdefghijklmnopqr", 20);
         let source = rows.clone();
-        let placed = insert(&mut rows, (3, 18), "", "되ㄱ", [1, 2, 3, 255]).unwrap();
+        let placed = insert(&mut rows, (3, 18), &sent(""), "되ㄱ", [1, 2, 3, 255]).unwrap();
         assert_eq!(placed.spans, vec![(2, 18, 20), (3, 2, 4)]);
         assert!(text(&rows).contains("abcdefghijklmnop되\n  ㄱqr"));
         for (r, map) in placed.source_map.iter().enumerate() {
@@ -329,7 +351,7 @@ mod tests {
         for c in &mut rows[3][2..] {
             c.dim = true;
         }
-        insert(&mut rows, (3, 2), "", "되", [1, 2, 3, 255]).unwrap();
+        insert(&mut rows, (3, 2), &sent(""), "되", [1, 2, 3, 255]).unwrap();
         assert_eq!(text(&rows[3..4]), "❯ 되");
     }
 
@@ -345,7 +367,7 @@ mod tests {
             ],
         );
         let source = screenread::TuiForeground::capture(&rows);
-        let placed = insert(&mut rows, (4, 18), "", "되", [1, 2, 3, 255]).unwrap();
+        let placed = insert(&mut rows, (4, 18), &sent(""), "되", [1, 2, 3, 255]).unwrap();
         let foreground = source.project(&rows, &placed.source_map);
         assert_eq!(foreground.prefix_end(0, 20), 0);
         assert_eq!(foreground.prefix_end(1, 20), 0);

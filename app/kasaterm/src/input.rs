@@ -561,15 +561,19 @@ fn take_ime_handoff(
 }
 
 impl App {
-    /// 칸의 지금 커서와 열 수 — 그 칸이 보이는 활성 칸이고 커서가 보이며 지난 줄을 보고 있지 않을 때만.
+    /// 칸에서 지금 치고 있는 줄 — 그 칸이 보이는 활성 칸이고 커서가 보이며 지난 줄을 보고 있지 않을 때만.
     /// 먼저 보여 주기(`echo_predict`)는 그때만 커서 자리를 믿는다.
-    pub(crate) fn typing_cursor(&self, surface: &str) -> Option<((u16, u16), u16)> {
+    fn typing_line(&self, surface: &str) -> Option<crate::echo_predict::Line> {
         if self.target_surface().as_deref() != Some(surface) {
             return None;
         }
         let ws = self.ws.lock().ok()?;
         let term = ws.active_pane.as_ref().and_then(|id| ws.panes.get(id)).and_then(|p| p.term())?;
-        (term.cursor_visible && term.scroll_offset == 0).then_some(((term.cursor_row, term.cursor_col), term.cols))
+        (term.cursor_visible && term.scroll_offset == 0).then(|| {
+            crate::echo_predict::Line::read((term.cursor_row, term.cursor_col), term.cols, |r, c| {
+                term.cells.get(r as usize)?.get(c as usize).map(|cell| cell.ch)
+            })
+        })
     }
 
     pub(crate) fn send_bytes(&self, bytes: &[u8]) {
@@ -622,8 +626,8 @@ impl App {
                 let mirror = kasa_remote::remote::is_remote_pane(pid);
                 if result.is_ok() {
                     crate::frame_pace::typed(pid);
-                    if mirror || composed || crate::echo_predict::waiting(pid) {
-                        crate::echo_predict::sent(pid, bytes, self.typing_cursor(pid), composed);
+                    if mirror || composed || crate::echo_predict::is_erase(bytes) || crate::echo_predict::waiting(pid) {
+                        crate::echo_predict::sent(pid, bytes, self.typing_line(pid), composed);
                     }
                 }
                 let step = if mirror { "mirror" } else { "pty" };

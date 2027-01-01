@@ -1398,7 +1398,8 @@ impl App {
                 self.ime_focus.as_ref().and_then(crate::ImeFocus::terminal_surface));
             let composing = if owner == Some(tab_pid.as_str()) { self.preedit.as_str() } else { "" };
             let ahead = pane.term()
-                .and_then(|raw| crate::echo_predict::shown(&tab_pid, (raw.cursor_row, raw.cursor_col)))
+                .and_then(|raw| crate::echo_predict::shown(&tab_pid, (raw.cursor_row, raw.cursor_col),
+                    |r, c| raw.cells.get(r as usize)?.get(c as usize).map(|cell| cell.ch)))
                 .unwrap_or_default();
             let accent = ws.pane_character.get(&tab_pid).and_then(|name|
                 theme::character_accent_n(name, theme::character_ordinal(&ws.pane_character, &tab_pid)))

@@ -409,7 +409,12 @@ impl App {
                     // PTY 가 없는 pane(편집기·이미지)은 위에서 (0,0) 을 기본으로 받는다. 거기에 조합 글자를 그리면 **줄번호 거터
                     // 위에 유령**이 뜨고, raw 편집기는 자기 문서 캐럿에 preedit 을 따로 그려 같은 글자가 두 군데 보인다.
                     let ahead = active_surface.as_deref()
-                        .and_then(|surface| crate::echo_predict::shown(surface, (raw_row, raw_col)))
+                        .zip(pane.term())
+                        .and_then(|(surface, t)| crate::echo_predict::shown(surface, (raw_row, raw_col),
+                            |r, c| t.cells.get(r as usize)?.get(c as usize).map(|cell| cell.ch)))
+                        // 이미 선 글자를 걷는 것은 입력칸을 다시 짓는 길(`preedit::insert`)만 할 수 있다.
+                        .filter(|ahead| ahead.back == 0)
+                        .map(|ahead| ahead.text)
                         .unwrap_or_default();
                     let off = pane.term().is_none() || cur_col >= fit_cols || cur_row >= fit_rows || position.is_none();
                     let (display, prow, pcol) = (if off { String::new() } else { format!("{ahead}{preedit_text}") }, base_row, base_col);
