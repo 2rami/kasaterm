@@ -55,7 +55,8 @@ fn answer(backend: &dyn Backend, surface: &str, pid: u32, input: &Value, lang: L
         return refusal(backend, surface, input, lang).map_or_else(|| json!({}), |reason| json!({ "deny": reason }));
     }
     // 칸의 claude 가 Bash 로 돌린 `claude -p` 도 칸 env 를 물려받는다. 그 사건으로 칸의 대화·턴을 바꾸지 않는다.
-    if nested(surface, pid) {
+    // 거울의 claude 는 원본 기기의 앱에 말한다. 거울 번호로 온 사건은 그 번호를 옛날에 쓰던 하네스의 것이다.
+    if nested(surface, pid) || kasa_remote::remote::is_remote_pane(surface) {
         return json!({});
     }
     let turn = |phase: &str| drop(backend.turn(surface, phase, word(input, "permission_mode")));

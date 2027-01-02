@@ -1718,6 +1718,10 @@ impl Backend for PtyBackend {
         effort: &str,
         model_label: &str,
     ) -> Result<()> {
+        // 거울의 상태줄은 원본 기기가 알린다. 여기로 온 보고는 그 번호를 옛날에 쓰던 하네스의 것이다.
+        if kasa_remote::remote::is_remote_pane(surface_id) {
+            return Ok(());
+        }
         self.reported_cwd
             .lock()
             .unwrap()
@@ -3069,6 +3073,12 @@ impl Backend for PtyBackend {
     }
 
     fn bind_transcript(&self, surface_id: &str, path: &str) -> Result<()> {
+        // 앱을 다시 켜기 전의 칸에서 떨어져 나와 아직 사는 하네스는 옛 번호로 말한다. 그 번호를 지금 거울이 쓰면
+        // 다른 기기의 대화 자리에 이 기기의 대화가 묶인다.
+        anyhow::ensure!(
+            !kasa_remote::remote::is_remote_pane(surface_id),
+            "a mirror pane's conversation lives on its source machine"
+        );
         // 칸의 claude 가 Bash 로 돌린 `claude -p` 도 칸 env 를 물려받아 SessionStart 에서 여기로
         // 온다. 받아 주면 칸의 대화가 그 자식 세션으로 바뀌어, tell 은 살아 있는 프로세스와
         // 다르다며 거절하고 재시작 복원은 자식 세션을 연다(2026-10-16 kasaframe 판정 칸).
@@ -3975,6 +3985,12 @@ impl Backend for PtyBackend {
                 ) {
                     row.agent_name = Some(a.clone());
                     row.team = Some(t.clone());
+                }
+                // 거울에 앉은 캐릭터는 원본 기기가 정하고 `refresh_mirror_theme` 가 받아 적는다. 여기서도 이 기기의
+                // 옛 대화로 고쳐 적으면 둘이 번갈아 이겨, 같은 캐릭터를 둔 다른 칸의 색까지 함께 깜빡인다.
+                if kasa_remote::remote::is_remote_pane(sid) {
+                    row.character = pane_character.get(sid.as_str()).cloned();
+                    return row;
                 }
                 row.character = retained
                     .clone()
