@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import plistlib
 import re
-import resource
 import stat
 import subprocess
 import sys
@@ -522,6 +521,8 @@ def install(source, state_dir, python, interval=60, apply=False):
 
 def raise_open_files(want=verify_hosts.OPEN_FILES):
     """launchd 가 띄운 tick 의 한도도 256 이다 — 이 맥에서 도는 시험이 물려받는다."""
+    import resource  # 유닉스 전용 — 맨 위에 두면 Windows 에서 enqueue 까지 못 부른다
+
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     limit = want if hard == resource.RLIM_INFINITY else min(want, hard)
     if soft != resource.RLIM_INFINITY and soft < limit:

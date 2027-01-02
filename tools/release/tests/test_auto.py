@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -663,6 +665,31 @@ class GitFixture(unittest.TestCase):
             self.assertTrue(auto.contains(repo, published, tip))
             self.assertFalse(auto.contains(repo, side, published))
             self.assertFalse(auto.contains(repo, "f" * 40, tip))
+
+    def test_enqueue_registers_without_unix_only_modules(self):
+        # 등록은 Windows 에서도 한다. 맥에서 돌려도 걸리게, 유닉스 전용 모듈이 없는 파이썬으로 실제 저장소에 등록한다.
+        child = (
+            "import sys\n"
+            "for name in ('fcntl', 'grp', 'pwd', 'resource', 'termios'): sys.modules[name] = None\n"
+            "from tools.release import auto, policy\n"
+            "policy.REMOTE_URL = sys.argv[1]\n"
+            "raise SystemExit(auto.main(['enqueue', sys.argv[3], '--repo', sys.argv[2]]))\n")
+        with tempfile.TemporaryDirectory() as directory:
+            origin, repo = Path(directory) / "origin.git", Path(directory) / "work"
+            auto.git(directory, "init", "--bare", "--initial-branch=main", str(origin))
+            auto.git(directory, "init", "--initial-branch=main", str(repo))
+            auto.git(repo, "config", "user.name", "Fixture")
+            auto.git(repo, "config", "user.email", "fixture@example.invalid")
+            auto.git(repo, "remote", "add", "origin", str(origin))
+            auto.git(repo, "commit", "--allow-empty", "-m", "ready")
+            auto.git(repo, "push", "origin", "main")
+            commit = auto.git(repo, "rev-parse", "HEAD")
+            for state in ("queued", "already_queued"):
+                result = subprocess.run([sys.executable, "-c", child, str(origin), str(repo), commit],
+                                        cwd=Path(auto.__file__).parents[2], capture_output=True, text=True, timeout=120)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(json.loads(result.stdout), {"commit": commit, "state": state})
+            self.assertEqual(auto.git(origin, "rev-parse", auto.READY_PREFIX + commit), commit)
 
 
 if __name__ == "__main__":
