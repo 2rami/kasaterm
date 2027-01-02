@@ -138,8 +138,9 @@ impl App {
         if let Some(name) = launched {
             if name.is_empty() { return; } // this run ended; do not relabel its shell
             let bound = kasa_characters::character::session_character(sid);
+            let crowded = bound.as_deref().is_some_and(|bound| bound != name && self.resumed_character_taken(pane, sid, bound));
             let keep_pane = bound.as_deref().is_some_and(|bound| pane_pick_wins(
-                pane_reassigned(pane), kasa_characters::character::is_assignable_for(sid, bound)));
+                pane_reassigned(pane), kasa_characters::character::is_assignable_for(sid, bound) && !crowded));
             let name = match bound.filter(|bound| resume_takes_over(
                 self.pane_session_id.get(pane).map(String::as_str), sid, &name, bound, keep_pane)) {
                 Some(bound) => {
@@ -149,7 +150,7 @@ impl App {
                 None => name,
             };
             self.relabel_pane(pane, &name);
-            if kasa_characters::character::session_character(sid).is_none() {
+            if crowded || kasa_characters::character::session_character(sid).is_none() {
                 let _ = kasa_characters::character::bind_session_character(sid, &name);
             }
             return;
@@ -725,7 +726,7 @@ impl CharacterSwapBtn {
 /// 조사가 어긋나면 바로 눈에 띈다(2026-08-25 실측 캡처: 「노을 로 바꿀까요?」).
 ///
 /// ㄹ 받침은 「로」다 — 「서울로」. 한글이 아닌 이름(로마자·기호)도 「로」로 둔다.
-pub(super) fn euro_ro(word: &str) -> &'static str {
+pub(crate) fn euro_ro(word: &str) -> &'static str {
     match word.chars().last() {
         Some(c) if ('가'..='힣').contains(&c) => {
             let jong = (c as u32 - 0xAC00) % 28;

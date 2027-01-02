@@ -11,17 +11,36 @@ fn workspace_characters<'a>(workspaces: impl Iterator<Item = &'a Arc<Mutex<Works
     taken
 }
 
+/// 다른 대화가 그 캐릭터를 쓰고 있고 비어 있는 캐릭터가 남았을 때만 비킨다. 사람이 고른 캐릭터는 겹쳐도 지킨다.
+fn steps_aside(name: &str, manual: bool, taken: &[String], members: &[String]) -> bool {
+    !manual && taken.iter().any(|t| t == name) && members.iter().any(|m| !taken.contains(m))
+}
+
 impl App {
     pub(crate) fn assigned_characters(&self, excluded: &str) -> Vec<String> {
+        self.characters_beside(excluded, "")
+    }
+
+    /// `excluded` 칸과 `sid` 대화가 앉은 자리를 뺀, 모든 기기에서 지금 쓰는 캐릭터.
+    fn characters_beside(&self, excluded: &str, sid: &str) -> Vec<String> {
+        let same_conversation = |id: &str| !sid.is_empty()
+            && [self.pane_claude_sid.get(id), self.pane_session_id.get(id)].into_iter().flatten().any(|s| s == sid);
         let mut taken: Vec<_> = workspace_characters(std::iter::once(&self.ws)
             .chain(self.sessions.iter().flatten().map(|s| &s.ws)), excluded)
-            .into_iter().filter(|(id, _)| !kasa_remote::remote::is_remote_pane(id))
+            .into_iter().filter(|(id, _)| !kasa_remote::remote::is_remote_pane(id) && !same_conversation(id))
             .map(|(_, name)| name).collect();
         taken.extend(kasa_characters::character::assigned_other_instances());
         if !crate::verification_run() {
-            taken.extend(kasa_device::machines::cached_character_assignments());
+            taken.extend(kasa_device::machines::cached_character_assignments_beside(sid));
         }
         taken
+    }
+
+    /// 이어 여는 대화가 묶인 캐릭터를 내주고 비켜 앉아야 하나.
+    pub(crate) fn resumed_character_taken(&self, pane: &str, sid: &str, name: &str) -> bool {
+        let members = kasa_characters::character::roster_in_use().as_ref()
+            .map(kasa_characters::character::assignable_names).unwrap_or_default();
+        steps_aside(name, kasa_characters::character::is_manual_pick(sid), &self.characters_beside(pane, sid), &members)
     }
 
     pub(crate) fn next_auto_character(&self, members: &[String], excluded: &str) -> Option<String> {
@@ -81,6 +100,16 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reopened_conversation_steps_aside_only_for_a_free_character() {
+        let members = ["츠유", "아메"].map(String::from);
+        let taken = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert!(steps_aside("츠유", false, &taken(&["츠유"]), &members));
+        assert!(!steps_aside("츠유", false, &taken(&["아메"]), &members), "nobody else uses it");
+        assert!(!steps_aside("츠유", true, &taken(&["츠유"]), &members), "a hand-picked character stays");
+        assert!(!steps_aside("츠유", false, &taken(&["츠유", "아메"]), &members), "no free character to move to");
+    }
 
     #[test]
     fn parked_rooms_and_new_tabs_reserve_names_without_disk_markers_or_cwd() {

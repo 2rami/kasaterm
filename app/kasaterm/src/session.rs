@@ -36,7 +36,7 @@ pub(crate) use self::accounts::{
     AccountSwitchProvider, AccountNudge, PendingAccountSwitch,
 };
 pub(crate) use self::agent_launch::{
-    character_swap_confirm_text, pane_pick_wins, pane_reassigned, write_persona_override,
+    character_swap_confirm_text, euro_ro, pane_pick_wins, pane_reassigned, write_persona_override,
     CharacterSwapBtn, PendingCharacterSwap,
 };
 pub(crate) use self::file_tree::{git_repo_root, tilde_home};

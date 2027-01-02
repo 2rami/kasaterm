@@ -140,8 +140,11 @@ impl App {
         let pending = self.ws.lock().unwrap().pane_next_character.get(pane).cloned();
         let requested = (!requested.is_empty()).then_some(requested).or(pending.as_deref())
             .filter(|name| crate::theme::character_slug_any(name).is_some());
-        let mapped = (!sid.is_empty()).then(|| kasa_characters::character::session_character(sid)).flatten()
+        let bound = (!sid.is_empty()).then(|| kasa_characters::character::session_character(sid)).flatten()
             .filter(|name| kasa_characters::character::is_assignable_for(sid, name));
+        // 그 대화가 닫혀 있는 사이 다른 칸이 같은 캐릭터를 받았으면 비켜 앉는다.
+        let crowded = requested.is_none() && bound.as_deref().is_some_and(|name| self.resumed_character_taken(pane, sid, name));
+        let mapped = bound.clone().filter(|_| !crowded);
         let automatic = requested.is_none() && mapped.is_none();
         let roster = kasa_characters::character::roster_in_use();
         let members = roster.as_ref().map(kasa_characters::character::assignable_names).unwrap_or_default();
@@ -179,6 +182,10 @@ impl App {
         self.pane_agent_launches.insert(pane.into(), pid);
         self.file_tree.instruction_launches.insert(pane.into(), launch_token);
         self.relabel_pane(pane, &name);
+        if let Some(before) = bound.filter(|before| crowded && *before != name) {
+            self.set_toast(format!("{before}{} 다른 칸에 있어 이 대화는 {name}{} 열었어요",
+                crate::chrome::josa(&before, "은", "는"), crate::session::euro_ro(&name)));
+        }
         if automatic { self.last_auto_character = Some(name); }
         Ok(identity)
     }
@@ -300,6 +307,32 @@ impl App {
         eprintln!("[agent-identity] PASS: a harness older than the app keeps its seat");
     }
 
+    /// 이어 여는 대화의 캐릭터를 다른 대화가 쓰고 있으면 비키고, 같은 대화가 앉은 자리에는 막히지 않는다.
+    fn probe_crowded_resume(&mut self, pane: &str) {
+        let (sid, other) = (kasa_characters::character::new_session_id(), "%elsewhere".to_string());
+        let bind = |name: &str| kasa_characters::character::bind_session_character(&sid, name).unwrap();
+        bind("미즈베");
+        self.ws.lock().unwrap().pane_character.insert(other.clone(), "미즈베".into());
+        let moved = self.prepare_agent_identity(pane, &sid, "", std::process::id()).unwrap();
+        let moved = moved["character"].as_str().unwrap().to_string();
+        assert_ne!(moved, "미즈베", "a reopened conversation does not share a character in use");
+        assert_eq!(kasa_characters::character::session_character(&sid).as_deref(), Some(moved.as_str()), "and keeps the new one next time");
+        bind("미즈베");
+        self.pane_claude_sid.insert(other.clone(), sid.clone());
+        let same = self.prepare_agent_identity(pane, &sid, "", std::process::id()).unwrap();
+        assert_eq!(same["character"], "미즈베", "the same conversation does not block itself");
+        self.pane_claude_sid.remove(&other);
+        // 도는 중에 `/resume` 으로 그런 대화로 옮겨도 띄울 때 캐릭터로 남는다.
+        let fresh = self.prepare_agent_identity(pane, &kasa_characters::character::new_session_id(), "", std::process::id()).unwrap();
+        let fresh = fresh["character"].as_str().unwrap().to_string();
+        assert_ne!(fresh, "미즈베");
+        self.apply_session_character(pane, &sid);
+        assert_eq!(self.ws.lock().unwrap().pane_character[pane], fresh, "switching to it inside a run keeps this pane's character");
+        assert_eq!(kasa_characters::character::session_character(&sid).as_deref(), Some(fresh.as_str()));
+        self.ws.lock().unwrap().pane_character.remove(&other);
+        eprintln!("[agent-identity] PASS: a reopened conversation steps aside from a character in use");
+    }
+
     pub(crate) fn run_agent_identity_probe(&mut self) {
         if !crate::verification_run() || std::env::var_os("KASATERM_AUTO_AGENT_IDENTITY").is_none()
             || self.pty.is_empty() { return; }
@@ -352,6 +385,8 @@ impl App {
         child.wait().unwrap();
         self.release_finished_agent_identities();
         assert_eq!(self.ws.lock().unwrap().pane_character[&pane], seated, "the seated harness keeps its name");
+        self.probe_crowded_resume(&pane);
+        let seated = self.ws.lock().unwrap().pane_character[&pane].clone();
         // 칸 밖 터미널에서 떨어져 나가 뜬 실행(tmux 표본)도 빌릴 뿐이다 — 자손이 아니어도(%6 츠유).
         if cfg!(target_os = "macos") {
             let out = crate::proc::command("/bin/sh").args(["-c", "/bin/sleep 30 >/dev/null 2>&1 & echo $!"]).output().unwrap();

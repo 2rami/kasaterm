@@ -249,14 +249,14 @@ async fn agent_identity_handler(
     let field = |key| params.get(key).map(String::as_str).unwrap_or("");
     let sid = field("sid");
     // 이어 여는 대화를 이 기기가 모르면 다른 기기에 묻는다. GUI 로 넘기기 전에 여기서 기다려야 GUI 가
-    // 네트워크에 묶이지 않는다. 받은 학생은 이사(`/repersona?sid=`)와 같이 못박는다 — 이 기기 명단에 없는
-    // 학생이어도 그 대화에는 그대로 앉는다.
+    // 네트워크에 묶이지 않는다. 이 기기 명단에 없는 캐릭터는 이사(`/repersona?sid=`)와 같이 못박아 그 대화에 그대로
+    // 앉힌다. 명단에 있으면 못박지 않는다 — 다른 칸이 쓰는 중이면 앱이 새 캐릭터를 준다.
     if field("resumed") == "1" && !sid.is_empty() && kasa_characters::character::session_character(sid).is_none() {
         let found = kasa_device::machines::peer_session_character(sid).await
             .filter(|name| kasa_characters::character::persona_for_any(name).is_some());
         if let Some(name) = found {
             let _ = kasa_characters::character::bind_session_character(sid, &name);
-            kasa_characters::character::mark_manual_pick(sid);
+            if !kasa_characters::character::is_assignable(&name) { kasa_characters::character::mark_manual_pick(sid); }
         }
     }
     match backend.prepare_agent_identity(

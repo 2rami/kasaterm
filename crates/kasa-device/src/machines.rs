@@ -2115,21 +2115,27 @@ fn cached_pane_from(c: &Cache, label: &str, pane: &str, require_fresh: bool) -> 
 /// devices. Mirrors and duplicate SSH/discovery aliases are not extra workers.
 /// This only reads the background poller's cache; it never blocks GUI spawn.
 pub fn cached_character_assignments() -> Vec<String> {
+    cached_character_assignments_beside("")
+}
+
+/// 위와 같되 `sid` 대화가 앉은 자리는 뺀다 — 이사하거나 다른 기기에서 이어 여는 대화가 제 옛 자리에 막히지 않게.
+pub fn cached_character_assignments_beside(sid: &str) -> Vec<String> {
     let Ok(cache) = cache().lock() else { return Vec::new() };
     let mut seen: Vec<_> = cache.iter().collect();
     seen.sort_by_key(|(_, seen)| std::cmp::Reverse(seen.requested_at));
     let mut machines = HashSet::new();
     let rows = seen.into_iter().filter(|(label, seen)| machines.insert(seen.machine_id.as_deref().unwrap_or(label).to_string()))
         .flat_map(|(label, seen)| seen.panes.iter().map(move |pane| (seen.machine_id.as_deref().unwrap_or(label), pane)));
-    native_character_names(rows)
+    native_character_names(rows, sid)
 }
 
-fn native_character_names<'a>(rows: impl Iterator<Item = (&'a str, &'a Value)>) -> Vec<String> {
+/// 숨긴 칸도 센다 — 이름은 하네스가 살아 있을 때만 실려 오고, 다시 꺼내면 그 이름으로 돌아온다.
+fn native_character_names<'a>(rows: impl Iterator<Item = (&'a str, &'a Value)>, sid: &str) -> Vec<String> {
     let mut seats = HashSet::new();
     let mut names = Vec::new();
     for (machine, row) in rows {
-        if row.get("closed").and_then(Value::as_bool) == Some(true)
-            || row.get("mirror_of").is_some_and(|value| !value.is_null()) { continue; }
+        if row.get("mirror_of").is_some_and(|value| !value.is_null())
+            || (!sid.is_empty() && row["response_end"]["session_id"] == sid) { continue; }
         let Some(id) = row.get("surface_key").and_then(Value::as_str)
             .or_else(|| row.get("id").and_then(Value::as_str)) else { continue };
         if !seats.insert((machine, id)) { continue; }
@@ -2577,13 +2583,15 @@ mod tests {
     }
 
     #[test]
-    fn student_inventory_ignores_mirrors_closed_seats_and_duplicate_routes() {
+    fn character_inventory_ignores_mirrors_duplicate_routes_and_the_same_conversation() {
         let first = serde_json::json!({"id":"%1", "surface_key":"one", "name":"쿠모"});
         let second = serde_json::json!({"id":"%2", "surface_key":"two", "name":"아사히"});
         let mirror = serde_json::json!({"id":"%6", "surface_key":"one", "name":"쿠모", "mirror_of":"mini"});
-        let closed = serde_json::json!({"id":"%3", "name":"니지", "closed":true});
-        assert_eq!(native_character_names([("mini", &first), ("mini", &first), ("book", &second),
-            ("book", &mirror), ("mini", &closed)].into_iter()), ["쿠모", "아사히"]);
+        let hidden = serde_json::json!({"id":"%3", "name":"니지", "closed":true, "response_end":{"session_id":"moving"}});
+        let empty = serde_json::json!({"id":"%4", "name":null, "closed":true});
+        let rows = || [("mini", &first), ("mini", &first), ("book", &second), ("book", &mirror), ("mini", &hidden), ("mini", &empty)].into_iter();
+        assert_eq!(native_character_names(rows(), ""), ["쿠모", "아사히", "니지"]);
+        assert_eq!(native_character_names(rows(), "moving"), ["쿠모", "아사히"], "a conversation does not block itself");
     }
 
     #[test]

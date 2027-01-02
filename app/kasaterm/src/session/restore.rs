@@ -944,7 +944,10 @@ impl App {
                 .unwrap()
                 .pane_character
                 .iter()
-                .any(|(k, v)| v == c && !k.starts_with(Self::RESERVE_KEY));
+                .any(|(k, v)| v == c && !k.starts_with(Self::RESERVE_KEY))
+                // 닫은 칸을 다시 열 때는 다른 기기의 칸까지 본다. 앱 밖에 살아 있는 하네스는 이미 그 이름으로 말하고 있어 그대로 둔다.
+                || (rec.get("held").and_then(|v| v.as_str()).is_none() && !crate::verification_run()
+                    && kasa_device::machines::cached_character_assignments_beside(session_id.as_deref().unwrap_or_default()).contains(c));
             if revive_saved_character(taken, manual) {
                 revived = true;
                 // 예약을 하나 소비한다. 안 걷으면 그 이름이 계속 예약으로 남아,
